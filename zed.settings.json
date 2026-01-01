@@ -1,0 +1,63 @@
+{
+  "project_panel": {
+    "entry_spacing": "standard",
+    "dock": "left",
+  },
+  "diagnostics": {
+    "button": true,
+    "include_warnings": true,
+    "lsp_pull_diagnostics": {
+      "enabled": true,
+      "debounce_ms": 50,
+    },
+    "inline": {
+      "enabled": true,
+      "update_debounce_ms": 150,
+      "padding": 4,
+      "min_column": 0,
+      "max_severity": null,
+    },
+  },
+  "colorize_brackets": true,
+  "inlay_hints": {
+    "enabled": true,
+  },
+  "icon_theme": "Catppuccin Latte",
+  "ui_font_family": "JetBrainsMono Nerd Font",
+  "ui_font_size": 16,
+  "ui_font_weight": 200,
+  "buffer_font_family": "JetBrainsMono Nerd Font",
+  "buffer_font_size": 16,
+  "buffer_font_weight": 300,
+  "theme": "True Dark",
+  "vim_mode": true,
+  "relative_line_numbers": "enabled",
+  "format_on_save": "on",
+  "auto_indent_on_paste": true,
+  "tab_size": 4,
+  "show_whitespaces": "boundary",
+  "remove_trailing_whitespace_on_save": true,
+  "toolbar": {
+    "breadcrumbs": false,
+    "quick_actions": false,
+  },
+  "title_bar": {
+    "show_branch_icon": true,
+  },
+  "tabs": {
+    "file_icons": true,
+    "show_diagnostics": "errors",
+  },
+  "tab_bar": {
+    "show_nav_history_buttons": false,
+    "show_tab_bar_buttons": false,
+  },
+  "rounded_selection": false,
+  "current_line_highlight": "none",
+  "gutter": {
+    "min_line_number_digits": 0,
+  },
+  "scrollbar": {
+    "show": "never",
+  },
+}
