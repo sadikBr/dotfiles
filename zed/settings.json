@@ -22,6 +22,7 @@
   "inlay_hints": {
     "enabled": true
   },
+  "file_scan_exclusions": ["*.uid", "*.import", "**/node_modules/**"],
   "colorize_brackets": true,
   "show_whitespaces": "all",
   "icon_theme": {
