@@ -1,0 +1,72 @@
+{
+  "project_panel": {
+    "hide_root": true,
+    "hide_hidden": true,
+  },
+  "title_bar": {
+    "show_branch_icon": true,
+  },
+  "tab_bar": {
+    "show_nav_history_buttons": false,
+    "show_tab_bar_buttons": false,
+  },
+  "rounded_selection": false,
+  "current_line_highlight": "none",
+  "gutter": {
+    "min_line_number_digits": 0,
+  },
+  "tabs": {
+    "file_icons": true,
+    "show_diagnostics": "errors",
+  },
+  "inlay_hints": {
+    "enabled": true,
+  },
+  "colorize_brackets": true,
+  "show_whitespaces": "all",
+  "icon_theme": {
+    "mode": "dark",
+    "light": "Catppuccin Latte",
+    "dark": "Catppuccin Latte",
+  },
+  "drop_target_size": 0.2,
+  "relative_line_numbers": "enabled",
+  "vim": {
+    "toggle_relative_line_numbers": true,
+  },
+  "diagnostics": {
+    "button": true,
+    "include_warnings": true,
+    "lsp_pull_diagnostics": {
+      "enabled": true,
+      "debounce_ms": 50,
+    },
+    "inline": {
+      "enabled": true,
+      "update_debounce_ms": 150,
+      "padding": 4,
+      "min_column": 0,
+      "max_severity": null,
+    },
+  },
+  "buffer_line_height": "comfortable",
+  "buffer_font_weight": 700.0,
+  "buffer_font_family": "JetBrainsMono Nerd Font",
+  "agent_servers": {
+    "opencode": {
+      "type": "registry",
+    },
+  },
+  "vim_mode": true,
+  "ui_font_size": 16,
+  "buffer_font_size": 18.0,
+  "format_on_save": "on",
+  "scrollbar": {
+    "show": "auto",
+  },
+  "theme": {
+    "mode": "dark",
+    "light": "Ayu Light",
+    "dark": "VSCode Dark Modern",
+  },
+}
