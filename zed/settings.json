@@ -22,7 +22,11 @@
   "inlay_hints": {
     "enabled": true
   },
-  "file_scan_exclusions": ["*.uid", "*.import", "**/node_modules/**"],
+  "file_scan_exclusions": [
+    "*.uid",
+    "*.import",
+    "**/node_modules/**"
+  ],
   "colorize_brackets": true,
   "show_whitespaces": "all",
   "icon_theme": {
@@ -69,5 +73,12 @@
     "mode": "dark",
     "light": "Ayu Light",
     "dark": "VSCode Dark Modern"
+  },
+  "theme_overrides": {
+    "VSCode Dark Modern": {
+      "info": "#FFB347",
+      "info.background": "#FFB34714",
+      "info.border": "#FFB34740"
+    }
   }
 }
