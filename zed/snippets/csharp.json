@@ -1,7 +1,7 @@
 {
   "CSharp Method": {
     "prefix": "method",
-    "body": ["${1:public} ${2:void} ${3:MethodName}($4)", "{", "  $5", "}"],
+    "body": ["${1:public} ${2:void} ${3:MethodName}($4)", "{", "    $5", "}"],
     "description": "CSharp Method Template."
   },
 
@@ -9,6 +9,101 @@
     "prefix": "csp",
     "body": "Console.WriteLine($1);",
     "description": "Print a value to the console."
+  },
+
+  "Constructor": {
+    "prefix": "constructor",
+    "body": ["public ${1:ClassName}($2)", "{", "    $0", "}"],
+    "description": "Create a constructor"
+  },
+
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "public enum ${1:EnumName}",
+      "{",
+      "    ${2:Value1},",
+      "    ${3:Value2}$0",
+      "}"
+    ],
+    "description": "Create an enum"
+  },
+
+  "Struct": {
+    "prefix": "struct",
+    "body": ["public struct ${1:StructName}", "{", "    $0", "}"],
+    "description": "Create a struct"
+  },
+
+  "Property": {
+    "prefix": "prop",
+    "body": ["public ${1:int} ${2:PropertyName} { get; ${3:set}; }$0"],
+    "description": "Create an auto-property"
+  },
+
+  "For Loop": {
+    "prefix": "for",
+    "body": [
+      "for (int ${1:i} = 0; ${1:i} < ${2:length}; ${1:i}++)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Create a for loop"
+  },
+
+  "Foreach Loop": {
+    "prefix": "foreach",
+    "body": [
+      "foreach (${1:var} ${2:item} in ${3:collection})",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Create a foreach loop"
+  },
+
+  "While Loop": {
+    "prefix": "while",
+    "body": ["while (${1:condition})", "{", "    $0", "}"],
+    "description": "Create a while loop"
+  },
+
+  "Do While Loop": {
+    "prefix": "dowhile",
+    "body": ["do", "{", "    $0", "} while (${1:condition});"],
+    "description": "Create a do-while loop"
+  },
+
+  "If-Else Statement": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition})",
+      "{",
+      "    $2",
+      "}",
+      "else",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Create an if-else statement"
+  },
+
+  "Switch Statement": {
+    "prefix": "switch",
+    "body": [
+      "switch (${1:expression})",
+      "{",
+      "    case ${2:value}:",
+      "        $3",
+      "        break;",
+      "    default:",
+      "        $0",
+      "        break;",
+      "}"
+    ],
+    "description": "Create a switch statement"
   },
 
   "Godot print": {
