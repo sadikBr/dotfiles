@@ -1,0 +1,63 @@
+# Midnight Bloom — deep navy with soft blue, teal, and lavender accents.
+
+[colors.primary]
+background = "#171B24"
+foreground = "#D8DEE9"
+dim_foreground = "#8993A5"
+bright_foreground = "#F0F3FA"
+
+[colors.cursor]
+text = "#171B24"
+cursor = "#B7A5E8"
+
+[colors.vi_mode_cursor]
+text = "#171B24"
+cursor = "#81C8BE"
+
+[colors.selection]
+text = "#F0F3FA"
+background = "#354158"
+
+[colors.search.matches]
+foreground = "#171B24"
+background = "#81C8BE"
+
+[colors.search.focused_match]
+foreground = "#171B24"
+background = "#E5C890"
+
+[colors.hints.start]
+foreground = "#171B24"
+background = "#CA9EE6"
+
+[colors.hints.end]
+foreground = "#F0F3FA"
+background = "#354158"
+
+[colors.line_indicator]
+foreground = "#D8DEE9"
+background = "#242A38"
+
+[colors.footer_bar]
+foreground = "#D8DEE9"
+background = "#242A38"
+
+[colors.normal]
+black = "#242A38"
+red = "#E78284"
+green = "#A6D189"
+yellow = "#E5C890"
+blue = "#8CAAEE"
+magenta = "#CA9EE6"
+cyan = "#81C8BE"
+white = "#D0D7E2"
+
+[colors.bright]
+black = "#778399"
+red = "#F1A0A2"
+green = "#BEDFA9"
+yellow = "#F0D9AA"
+blue = "#ADC5FF"
+magenta = "#DCBAF2"
+cyan = "#A1DED5"
+white = "#F0F3FA"
