@@ -1,0 +1,101 @@
+/* Midnight Bloom — only Zen's built-in pages; no website restyling. */
+@-moz-document url("about:newtab"), url("about:home"), url("about:blank"),
+    url-prefix("about:preferences"), url-prefix("about:addons"),
+    url("about:privatebrowsing"), url("about:downloads") {
+    @media not (forced-colors: active) {
+        :root {
+            color-scheme: dark !important;
+            --mb-background: #171b24;
+            --mb-surface: #1e2430;
+            --mb-raised: #232a38;
+            --mb-hover: #2b3547;
+            --mb-selection: #354158;
+            --mb-text: #d8dee9;
+            --mb-muted: #a0abc0;
+            --mb-blue: #8caaee;
+            --mb-blue-hover: #adc5ff;
+            --mb-lavender: #b7a5e8;
+            --mb-border: #354158;
+
+            --zen-primary-color: var(--mb-blue) !important;
+            --zen-branding-bg: var(--mb-background) !important;
+            --zen-branding-bg-reverse: var(--mb-text) !important;
+            --zen-colors-tertiary: var(--mb-background) !important;
+            --zen-colors-primary: var(--mb-raised) !important;
+            --zen-colors-secondary: var(--mb-hover) !important;
+            --zen-colors-primary-foreground: var(--mb-text) !important;
+            --zen-colors-border: var(--mb-border) !important;
+            --zen-colors-input-bg: var(--mb-surface) !important;
+            --zen-dialog-background: var(--mb-raised) !important;
+            --zen-in-content-dialog-background: var(--mb-raised) !important;
+            --background-color-canvas: var(--mb-background) !important;
+            --background-color-box: var(--mb-surface) !important;
+            --background-color-dimmed: var(--mb-hover) !important;
+            --background-color-dimmed-further: var(--mb-selection) !important;
+            --text-color: var(--mb-text) !important;
+            --text-color-deemphasized: var(--mb-muted) !important;
+            --border-color: var(--mb-border) !important;
+            --border-color-deemphasized: var(--mb-border) !important;
+            --border-color-interactive: #68758b !important;
+            --input-background-color: var(--mb-raised) !important;
+            --input-color: var(--mb-text) !important;
+            --input-border-color: #68758b !important;
+            --input-text-background-color: var(--mb-raised) !important;
+            --input-text-color: var(--mb-text) !important;
+            --input-text-border-color: #68758b !important;
+            --focus-outline-color: var(--mb-lavender) !important;
+            --color-accent-primary: var(--mb-blue) !important;
+            --color-accent-primary-hover: var(--mb-blue-hover) !important;
+            --color-accent-primary-active: var(--mb-lavender) !important;
+            --button-background-color: var(--mb-hover) !important;
+            --button-background-color-hover: var(--mb-selection) !important;
+            --button-background-color-active: #42516d !important;
+            --button-text-color: var(--mb-text) !important;
+            --button-background-color-primary: var(--mb-blue) !important;
+            --button-background-color-primary-hover: var(--mb-blue-hover) !important;
+            --button-background-color-primary-active: var(--mb-lavender) !important;
+            --button-text-color-primary: var(--mb-background) !important;
+            --link-color: var(--mb-blue) !important;
+            --link-color-hover: var(--mb-blue-hover) !important;
+            --link-color-active: var(--mb-lavender) !important;
+
+            /* Existing in-content styles and Zen dialogs. */
+            --in-content-page-background: var(--mb-background) !important;
+            --in-content-primary-button-background: var(--mb-blue) !important;
+            --in-content-primary-button-background-hover: var(--mb-blue-hover) !important;
+            --in-content-primary-button-background-active: var(--mb-lavender) !important;
+            --in-content-primary-button-text-color: var(--mb-background) !important;
+
+            /* New-tab search, shortcuts, and cards. */
+            --newtab-background-color: var(--mb-background) !important;
+            --newtab-background-color-secondary: var(--mb-surface) !important;
+            --newtab-text-primary-color: var(--mb-text) !important;
+            --newtab-text-secondary-color: var(--mb-muted) !important;
+            --newtab-primary-action-background: var(--mb-blue) !important;
+            --newtab-primary-element-text-color: var(--mb-background) !important;
+            --newtab-element-hover-color: var(--mb-hover) !important;
+            --newtab-element-active-color: var(--mb-selection) !important;
+            --newtab-background-card: var(--mb-surface) !important;
+            --newtab-button-secondary-color: var(--mb-text) !important;
+            --newtab-button-static-background: var(--mb-raised) !important;
+            --newtab-button-static-hover-background: var(--mb-hover) !important;
+            --newtab-button-static-active-background: var(--mb-selection) !important;
+            --newtab-weather-background-color: var(--mb-surface) !important;
+            --newtab-text-topic-label-color: var(--mb-lavender) !important;
+            --newtab-text-secondary-text: var(--mb-muted) !important;
+            --newtab-wordmark-color: var(--mb-text) !important;
+            --content-search-handoff-ui-background-color: var(--mb-raised) !important;
+        }
+
+        html,
+        body {
+            background-color: var(--mb-background) !important;
+            color: var(--mb-text) !important;
+        }
+
+        ::selection {
+            background: var(--mb-selection) !important;
+            color: #f0f3fa !important;
+        }
+    }
+}

@@ -1,0 +1,162 @@
+/* Midnight Bloom — Zen Browser 1.22.3b.
+ * Browser UI only. Import from your profile's chrome/userChrome.css.
+ */
+@media not (forced-colors: active) {
+    :root {
+        color-scheme: dark !important;
+        --mb-background: #171b24;
+        --mb-sidebar: #141820;
+        --mb-surface: #1e2430;
+        --mb-raised: #232a38;
+        --mb-hover: #2b3547;
+        --mb-selection: #354158;
+        --mb-text: #d8dee9;
+        --mb-muted: #a0abc0;
+        --mb-blue: #8caaee;
+        --mb-blue-hover: #adc5ff;
+        --mb-lavender: #b7a5e8;
+        --mb-teal: #81c8be;
+        --mb-border: #354158;
+
+        /* Override Zen's generated workspace colors, including transitions. */
+        --zen-primary-color: var(--mb-blue) !important;
+        --zen-branding-dark: var(--mb-background) !important;
+        --zen-branding-paper: var(--mb-text) !important;
+        --zen-branding-bg: var(--mb-background) !important;
+        --zen-branding-bg-reverse: var(--mb-text) !important;
+        --zen-colors-primary: var(--mb-raised) !important;
+        --zen-colors-secondary: var(--mb-hover) !important;
+        --zen-colors-tertiary: var(--mb-background) !important;
+        --zen-colors-primary-foreground: var(--mb-text) !important;
+        --zen-colors-hover-bg: var(--mb-hover) !important;
+        --zen-colors-border: var(--mb-border) !important;
+        --zen-colors-border-contrast: #68758b !important;
+        --zen-colors-input-bg: var(--mb-surface) !important;
+        --zen-main-browser-background: var(--mb-background) !important;
+        --zen-main-browser-background-old: var(--mb-background) !important;
+        --zen-main-browser-background-toolbar: var(--mb-sidebar) !important;
+        --zen-main-browser-background-toolbar-old: var(--mb-sidebar) !important;
+        --zen-themed-toolbar-bg-transparent: var(--mb-sidebar) !important;
+        --zen-dialog-background: var(--mb-raised) !important;
+        --zen-in-content-dialog-background: var(--mb-raised) !important;
+        --zen-urlbar-background: var(--mb-raised) !important;
+        --zen-toolbar-element-bg: var(--mb-surface) !important;
+        --zen-toolbar-element-bg-hover: var(--mb-hover) !important;
+        --zen-sidebar-notification-bg: var(--mb-raised) !important;
+        --zen-sidebar-themed-icon-fill: var(--mb-blue) !important;
+        --zen-input-border-color: var(--mb-border) !important;
+        --zen-grainy-background-opacity: 0 !important;
+
+        /* Current Firefox/Zen toolbar and tab tokens. */
+        --toolbox-textcolor: var(--mb-text) !important;
+        --toolbox-textcolor-inactive: var(--mb-muted) !important;
+        --toolbox-text-color: var(--mb-text) !important;
+        --toolbar-color: var(--mb-text) !important;
+        --toolbar-text-color: var(--mb-text) !important;
+        --toolbar-background-color: var(--mb-sidebar) !important;
+        --toolbarbutton-background-color-hover: var(--mb-hover) !important;
+        --toolbarbutton-background-color-active: var(--mb-selection) !important;
+        --toolbarbutton-icon-fill-attention: var(--mb-teal) !important;
+        --toolbar-field-background-color: var(--mb-surface) !important;
+        --toolbar-field-background-color-focus: var(--mb-raised) !important;
+        --toolbar-field-focus-background-color: var(--mb-raised) !important;
+        --toolbar-field-color: var(--mb-text) !important;
+        --toolbar-field-text-color: var(--mb-text) !important;
+        --toolbar-field-text-color-focus: var(--mb-text) !important;
+        --toolbar-field-border-color: var(--mb-border) !important;
+        --toolbar-field-border-color-focus: var(--mb-lavender) !important;
+        --tab-background-color-hover: var(--mb-surface) !important;
+        --tab-background-color-selected: var(--mb-hover) !important;
+        --tab-selected-textcolor: #f0f3fa !important;
+        --tab-selected-outline-color: #556585 !important;
+        --tab-loading-fill: var(--mb-teal) !important;
+        --tab-attention-dot-color: var(--mb-teal) !important;
+        --sidebar-background-color: var(--mb-sidebar) !important;
+        --sidebar-text-color: var(--mb-text) !important;
+        --sidebar-border-color: var(--mb-border) !important;
+
+        /* Address suggestions, menus, and panels. */
+        --urlbarview-background-color-hover: var(--mb-hover) !important;
+        --urlbarview-background-color-selected: var(--mb-selection) !important;
+        --urlbarview-text-color-selected: #f0f3fa !important;
+        --urlbarview-text-color-secondary: var(--mb-muted) !important;
+        --urlbarview-text-color-action: var(--mb-blue) !important;
+        --arrowpanel-background: var(--mb-raised) !important;
+        --arrowpanel-border-color: var(--mb-border) !important;
+        --panel-background: var(--mb-raised) !important;
+        --panel-background-color: var(--mb-raised) !important;
+        --panel-background-color-dimmed: var(--mb-hover) !important;
+        --panel-text-color: var(--mb-text) !important;
+        --panel-border-color: var(--mb-border) !important;
+        --panel-separator-color: var(--mb-border) !important;
+        --panel-item-hover-bgcolor: var(--mb-hover) !important;
+        --panel-item-active-bgcolor: var(--mb-selection) !important;
+        --popup-background-color: var(--mb-raised) !important;
+        --popup-border-color: var(--mb-border) !important;
+
+        /* Controls and keyboard focus. */
+        --background-color-canvas: var(--mb-background) !important;
+        --background-color-box: var(--mb-raised) !important;
+        --background-color-dimmed: var(--mb-hover) !important;
+        --text-color: var(--mb-text) !important;
+        --text-color-deemphasized: var(--mb-muted) !important;
+        --border-color: var(--mb-border) !important;
+        --input-background-color: var(--mb-surface) !important;
+        --input-color: var(--mb-text) !important;
+        --input-border-color: #68758b !important;
+        --input-text-background-color: var(--mb-surface) !important;
+        --input-text-color: var(--mb-text) !important;
+        --input-text-border-color: #68758b !important;
+        --focus-outline-color: var(--mb-lavender) !important;
+        --color-accent-primary: var(--mb-blue) !important;
+        --color-accent-primary-hover: var(--mb-blue-hover) !important;
+        --color-accent-primary-active: var(--mb-lavender) !important;
+        --button-background-color: var(--mb-hover) !important;
+        --button-background-color-hover: var(--mb-selection) !important;
+        --button-background-color-active: #42516d !important;
+        --button-text-color: var(--mb-text) !important;
+        --button-background-color-primary: var(--mb-blue) !important;
+        --button-background-color-primary-hover: var(--mb-blue-hover) !important;
+        --button-background-color-primary-active: var(--mb-lavender) !important;
+        --button-text-color-primary: var(--mb-background) !important;
+        --in-content-primary-button-background: var(--mb-blue) !important;
+        --in-content-primary-button-background-hover: var(--mb-blue-hover) !important;
+        --in-content-primary-button-background-active: var(--mb-lavender) !important;
+        --in-content-primary-button-text-color: var(--mb-background) !important;
+        --link-color: var(--mb-blue) !important;
+        --link-color-hover: var(--mb-blue-hover) !important;
+        --link-color-active: var(--mb-lavender) !important;
+    }
+
+    /* Keep private windows visibly distinct; retain all native indicators. */
+    :root[privatebrowsingmode="temporary"] {
+        --mb-background: #211d2e;
+        --mb-sidebar: #1a1725;
+        --mb-blue: #ca9ee6;
+    }
+
+    #main-window,
+    #browser,
+    panel,
+    menupopup,
+    #urlbar[breakout-extend] {
+        color-scheme: dark !important;
+    }
+
+    /* Pin the selected state even for Zen's essential/pinned tab variants. */
+    .tabbrowser-tab:is([selected], [visuallyselected]) .tab-background {
+        background: var(--mb-hover) !important;
+        box-shadow: inset 0 0 0 1px #556585 !important;
+    }
+
+    #urlbar-background {
+        background: var(--mb-surface) !important;
+        border-color: var(--mb-border) !important;
+    }
+
+    #urlbar[focused] #urlbar-background {
+        background: var(--mb-raised) !important;
+        outline: 1px solid var(--mb-lavender) !important;
+        outline-offset: -1px !important;
+    }
+}
