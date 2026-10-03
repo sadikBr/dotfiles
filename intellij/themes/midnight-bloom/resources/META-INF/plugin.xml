@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<idea-plugin>
+    <id>dev.bsadik.midnight-bloom</id>
+    <name>Midnight Bloom</name>
+    <version>1.0.0</version>
+    <vendor>Brahim Sadik</vendor>
+    <description>A deep navy Islands theme with soft blue, lavender, teal, and green accents. Includes matching editor, console, and diff colors.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <idea-version since-build="253" />
+    <extensions defaultExtensionNs="com.intellij">
+        <themeProvider id="14bdcc6e-c13c-4fcf-96d9-cf977cad167e" path="/themes/midnight-bloom.theme.json" />
+    </extensions>
+</idea-plugin>
