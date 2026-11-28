@@ -1,0 +1,41 @@
+#!/bin/bash
+
+# Make Dolphin and other KDE apps follow the Omarchy theme. On every theme
+# change Omarchy renders two files from ~/.config/omarchy/themed/:
+#   kde.colors          a KDE color scheme, installed here as "Omarchy"
+#   qt6ct-colors.conf   the matching Qt palette, handed to qt6ct
+# Dolphin is started with qt6ct as its Qt platform theme (see
+# ~/.local/share/applications/org.kde.dolphin.desktop) so the palette is in
+# place before its window is built; Dolphin 26.08 otherwise draws file names
+# with the colors it saw before the KDE scheme was applied.
+
+theme="$HOME/.local/state/omarchy/current/theme"
+schemes="$HOME/.local/share/color-schemes"
+qt6ct="$HOME/.config/qt6ct"
+
+if [[ -f $theme/kde.colors ]] && command -v kwriteconfig6 >/dev/null; then
+  mkdir -p "$schemes"
+  cp "$theme/kde.colors" "$schemes/Omarchy.colors"
+  kwriteconfig6 --file kdeglobals --group UiSettings --key ColorScheme Omarchy
+fi
+
+if [[ -f $theme/qt6ct-colors.conf ]]; then
+  mkdir -p "$qt6ct/colors"
+  cp "$theme/qt6ct-colors.conf" "$qt6ct/colors/omarchy.conf"
+  if [[ ! -f $qt6ct/qt6ct.conf ]]; then
+    cat >"$qt6ct/qt6ct.conf" <<CONF
+[Appearance]
+color_scheme_path=$qt6ct/colors/omarchy.conf
+custom_palette=true
+icon_theme=breeze
+standard_dialogs=default
+style=Fusion
+
+[Fonts]
+fixed="Adwaita Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+general="Adwaita Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+CONF
+  fi
+  # qt6ct watches its config; touching it makes open apps reload the palette.
+  touch "$qt6ct/qt6ct.conf"
+fi

@@ -61,6 +61,19 @@ copied into `home/` once by hand.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
 
+### Dolphin follows the Omarchy theme
+
+- `home/.config/omarchy/themed/kde.colors.tpl` and `qt6ct-colors.conf.tpl`:
+  rendered from the current theme's colors on every theme change.
+- `home/.config/omarchy/hooks/theme-set.d/kde-colors`: installs the results as
+  the "Omarchy" KDE color scheme and as the qt6ct palette, and writes
+  `~/.config/qt6ct/qt6ct.conf` if it does not exist.
+- `home/.local/share/applications/org.kde.dolphin.desktop` and the D-Bus
+  service file start Dolphin with `QT_QPA_PLATFORMTHEME=qt6ct`. Dolphin 26.08
+  otherwise draws file names in black whatever the theme; once a release
+  carries the upstream fix these two overrides and qt6ct can go.
+- An open Dolphin window keeps its colors after a theme switch; reopen it.
+
 ### Everything else
 
 - `home/.local/bin/osk-toggle`, `osk-auto`: on-screen keyboard (wvkbd) themed
