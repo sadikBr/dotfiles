@@ -1,0 +1,32 @@
+mode = "light"
+
+# Built around hsl(200, 100%, 50%).
+accent = "#00aaff"
+selection = "#cfe6f5"
+muted = "#a9c0cf"
+
+background = "#f4f9fd"
+dark_background = "#e7f1f8"
+darker_background = "#d9e8f2"
+lighter_background = "#e2eef6"
+
+foreground = "#1b3a4f"
+dark_foreground = "#6d8798"
+light_foreground = "#35566b"
+bright_foreground = "#0f2a3b"
+
+red = "#d1345b"
+yellow = "#a8700f"
+orange = "#cf5a1f"
+green = "#178a5c"
+cyan = "#0b8296"
+blue = "#0077cc"
+magenta = "#8b4fd9"
+brown = "#6b4a2b"
+
+bright_red = "#d1345b"
+bright_yellow = "#a8700f"
+bright_green = "#178a5c"
+bright_cyan = "#0b8296"
+bright_blue = "#0077cc"
+bright_magenta = "#8b4fd9"

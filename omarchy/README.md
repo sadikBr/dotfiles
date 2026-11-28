@@ -57,6 +57,10 @@ copied into `home/` once by hand.
 - `plugins/bsadik.keyboard-layout`: clone of the layout indicator with a bold
   label and an on-screen popup when the layout switches.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
+- `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
+  (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three
+  wallpapers (the Omarchy plants illustration recolored into blues, layered
+  waves, a soft glow). Apply with `omarchy theme set azure`.
 - `defaults/`: Claude as the default agent, Superwhisper as default dictation.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
