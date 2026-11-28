@@ -17,8 +17,16 @@ qt6ct="$HOME/.config/qt6ct"
 command -v omarchy-kvantum-theme >/dev/null || exit 0
 omarchy-kvantum-theme || exit 0
 
-command -v kwriteconfig6 >/dev/null &&
+# The icon theme the Omarchy theme picks for GTK apps (Files), so Dolphin
+# shows the same folders. Same source and fallback as omarchy-theme-set-gnome.
+icons="Yaru-blue"
+[[ -f $HOME/.local/state/omarchy/current/theme/icons.theme ]] &&
+  icons=$(<"$HOME/.local/state/omarchy/current/theme/icons.theme")
+
+if command -v kwriteconfig6 >/dev/null; then
   kwriteconfig6 --file kdeglobals --group UiSettings --key ColorScheme Omarchy
+  kwriteconfig6 --file kdeglobals --group Icons --key Theme "$icons"
+fi
 
 if [[ ! -f $qt6ct/qt6ct.conf ]]; then
   mkdir -p "$qt6ct"
@@ -26,7 +34,7 @@ if [[ ! -f $qt6ct/qt6ct.conf ]]; then
 [Appearance]
 color_scheme_path=$qt6ct/colors/omarchy.conf
 custom_palette=true
-icon_theme=breeze
+icon_theme=$icons
 standard_dialogs=default
 style=kvantum
 
@@ -35,6 +43,8 @@ fixed="Adwaita Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 general="Adwaita Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 CONF
 fi
+
+sed -i "s/^icon_theme=.*/icon_theme=$icons/" "$qt6ct/qt6ct.conf"
 
 # An open Dolphin keeps the palette it started with, so restart it: ask it to
 # quit (it saves its open tabs), then start it again on the workspace each of
