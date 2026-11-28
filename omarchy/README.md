@@ -63,21 +63,21 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
 
 ### Dolphin follows the Omarchy theme
 
-- `home/.config/omarchy/themed/kde.colors.tpl` and `qt6ct-colors.conf.tpl`:
-  rendered from the current theme's colors on every theme change.
-- `home/.config/omarchy/hooks/theme-set.d/kde-colors`: installs the results as
-  the "Omarchy" KDE color scheme and as the qt6ct palette, and writes
-  `~/.config/qt6ct/qt6ct.conf` if it does not exist.
+- `home/.local/bin/omarchy-kvantum-theme` builds everything from the current
+  theme's colors: a KDE color scheme ("Omarchy"), the matching Qt palette for
+  qt6ct, and a Kvantum widget theme that gives Dolphin the rounded look of
+  GNOME Files. The widget theme is KvLibadwaita recolored (GPL-3; a copy with
+  its license is in `home/.local/share/omarchy-kvantum/`), light or dark
+  variant picked from the theme. Every text color is checked against the
+  surface it sits on and adjusted until readable. Pass another theme's
+  `colors.toml` to preview it.
+- `home/.config/omarchy/hooks/theme-set.d/kde-colors` runs it on every theme
+  change, selects the results, and writes `~/.config/qt6ct/qt6ct.conf` if it
+  does not exist.
 - `home/.local/share/applications/org.kde.dolphin.desktop` and the D-Bus
   service file start Dolphin with `QT_QPA_PLATFORMTHEME=qt6ct`. Dolphin 26.08
   otherwise draws file names in black whatever the theme; once a release
-  carries the upstream fix these two overrides and qt6ct can go.
-- `home/.local/bin/omarchy-kvantum-theme` gives Dolphin the rounded look of
-  GNOME Files: it recolors the KvLibadwaita Kvantum theme (GPL-3, a copy with
-  its license is in `home/.local/share/omarchy-kvantum/`) from the Omarchy
-  theme, picking the light or dark variant, and writes it to
-  `~/.config/Kvantum/Omarchy`. The hook runs it on every theme change, and
-  qt6ct uses `kvantum` as the widget style.
+  carries the upstream fix these two overrides can go.
 - Dolphin cannot repaint itself with new colors while running, so the hook
   restarts it on a theme switch: it quits (saving its open tabs) and starts
   again on the same workspace with those tabs restored.

@@ -1,30 +1,28 @@
 #!/bin/bash
 
-# Make Dolphin and other KDE apps follow the Omarchy theme. On every theme
-# change Omarchy renders two files from ~/.config/omarchy/themed/:
-#   kde.colors          a KDE color scheme, installed here as "Omarchy"
-#   qt6ct-colors.conf   the matching Qt palette, handed to qt6ct
-# and omarchy-kvantum-theme rebuilds the Kvantum widget theme to match.
+# Make Dolphin and other KDE apps follow the Omarchy theme.
+#
+# omarchy-kvantum-theme builds, from the current theme's colors, a KDE color
+# scheme ("Omarchy"), the matching Qt palette for qt6ct, and a Kvantum widget
+# theme with the rounded look of GNOME Files. This hook runs it on every theme
+# change, selects the results, and restarts Dolphin so it shows them.
+#
 # Dolphin is started with qt6ct as its Qt platform theme (see
 # ~/.local/share/applications/org.kde.dolphin.desktop) so the palette is in
 # place before its window is built; Dolphin 26.08 otherwise draws file names
 # with the colors it saw before the KDE scheme was applied.
 
-theme="$HOME/.local/state/omarchy/current/theme"
-schemes="$HOME/.local/share/color-schemes"
 qt6ct="$HOME/.config/qt6ct"
 
-if [[ -f $theme/kde.colors ]] && command -v kwriteconfig6 >/dev/null; then
-  mkdir -p "$schemes"
-  cp "$theme/kde.colors" "$schemes/Omarchy.colors"
-  kwriteconfig6 --file kdeglobals --group UiSettings --key ColorScheme Omarchy
-fi
+command -v omarchy-kvantum-theme >/dev/null || exit 0
+omarchy-kvantum-theme || exit 0
 
-if [[ -f $theme/qt6ct-colors.conf ]]; then
-  mkdir -p "$qt6ct/colors"
-  cp "$theme/qt6ct-colors.conf" "$qt6ct/colors/omarchy.conf"
-  if [[ ! -f $qt6ct/qt6ct.conf ]]; then
-    cat >"$qt6ct/qt6ct.conf" <<CONF
+command -v kwriteconfig6 >/dev/null &&
+  kwriteconfig6 --file kdeglobals --group UiSettings --key ColorScheme Omarchy
+
+if [[ ! -f $qt6ct/qt6ct.conf ]]; then
+  mkdir -p "$qt6ct"
+  cat >"$qt6ct/qt6ct.conf" <<CONF
 [Appearance]
 color_scheme_path=$qt6ct/colors/omarchy.conf
 custom_palette=true
@@ -36,15 +34,6 @@ style=kvantum
 fixed="Adwaita Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 general="Adwaita Sans,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 CONF
-  fi
-  # qt6ct watches its config; touching it makes open apps reload the palette.
-  touch "$qt6ct/qt6ct.conf"
-fi
-
-# Widget look: Kvantum's libadwaita theme (the rounded GNOME look of Files),
-# recolored from the Omarchy theme.
-if command -v omarchy-kvantum-theme >/dev/null; then
-  omarchy-kvantum-theme
 fi
 
 # An open Dolphin keeps the palette it started with, so restart it: ask it to

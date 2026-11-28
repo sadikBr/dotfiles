@@ -1,12 +1,19 @@
 #!/usr/bin/python3
-"""Build a Kvantum theme called "Omarchy" from the current Omarchy theme.
+"""Theme Qt/KDE apps (Dolphin) from the current Omarchy theme.
 
-Takes the KvLibadwaita theme (GNOME/libadwaita look for Qt apps, stored in
-~/.local/share/omarchy-kvantum) and recolors it: greys are mapped onto the
-theme's background-to-foreground ramp, blues become the accent color. The
-light or dark variant is picked from the theme's mode.
+Writes three things, all from the same colors so they agree with each other:
 
-Run by the theme-set hook kde-colors; safe to run by hand.
+  ~/.config/Kvantum/Omarchy/              widget theme: KvLibadwaita (the GNOME
+                                          Files look, kept in
+                                          ~/.local/share/omarchy-kvantum) recolored
+  ~/.local/share/color-schemes/Omarchy.colors   KDE color scheme
+  ~/.config/qt6ct/colors/omarchy.conf           Qt palette for qt6ct
+
+Every text color is checked against the surface it sits on and nudged until it
+is readable, so a theme with a pale accent or low-contrast palette still works.
+
+Run by the theme-set hook kde-colors; safe to run by hand. Pass the path of
+another theme's colors.toml to build from that instead of the current theme.
 """
 
 import colorsys
@@ -16,16 +23,22 @@ import sys
 import tomllib
 
 HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
+DATA = os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share"))
 COLORS = os.path.join(HOME, ".local/state/omarchy/current/theme/colors.toml")
-SOURCE = os.path.join(HOME, ".local/share/omarchy-kvantum")
-KVANTUM = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "Kvantum")
+SOURCE = os.path.join(DATA, "omarchy-kvantum")
 NAME = "Omarchy"
 
 # Black the SVG uses for shadows and translucent overlays; left alone.
 KEEP = {"000006", "000000"}
 
+# How far (0..1) from background towards foreground the busiest surface a
+# widget can have (a pressed button) is allowed to go. Text stays readable on it.
+SURFACE_LIMIT = 0.24
+
 
 def rgb(hex6):
+    hex6 = hex6.lstrip("#")
     return tuple(int(hex6[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
@@ -39,33 +52,138 @@ def mix(a, b, amount):
     return tuple(x + (y - x) * amount for x, y in zip(a, b))
 
 
-def luminance(color):
+def luma(color):
     return 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
 
 
-def main():
-    try:
-        with open(COLORS, "rb") as f:
-            theme = tomllib.load(f)
-    except OSError as error:
-        sys.exit(f"omarchy-kvantum-theme: {error}")
+def contrast(a, b):
+    """WCAG contrast ratio, 1 (none) to 21."""
+    def relative(color):
+        channels = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in color]
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+    la, lb = relative(a), relative(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
-    def color(name, fallback):
-        value = str(theme.get(name, fallback)).lstrip("#")
-        return rgb(value if re.fullmatch(r"[0-9a-fA-F]{6}", value) else fallback.lstrip("#"))
 
-    background = color("background", "#ffffff")
-    foreground = color("foreground", "#444444")
-    accent = color("accent", "#3584e4")
-    red = color("red", "#f04a50")
-    magenta = color("magenta", "#b74aff")
-    dark = str(theme.get("mode", "")) == "dark" or (
-        "mode" not in theme and luminance(background) < 0.5)
+def readable(color, surface, anchor, minimum=4.5):
+    """`color`, moved towards `anchor` just far enough to read on `surface`."""
+    for step in range(0, 21):
+        candidate = mix(color, anchor, step / 20)
+        if contrast(candidate, surface) >= minimum:
+            return candidate
+    return anchor
 
-    variant = "KvLibadwaitaDark" if dark else "KvLibadwaita"
-    # The grey the source theme uses for its plainest surface and for its text.
-    surface = luminance(rgb("1d1d20")) if dark else 1.0
-    text = 1.0 if dark else luminance(rgb("444444"))
+
+class Palette:
+    """The colors everything is built from."""
+
+    def __init__(self, theme):
+        def color(name, fallback):
+            value = str(theme.get(name, fallback))
+            return rgb(value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else fallback)
+
+        self.background = color("background", "#ffffff")
+        self.foreground = color("foreground", "#444444")
+        mode = str(theme.get("mode", ""))
+        self.dark = mode == "dark" or (mode != "light" and luma(self.background) < 0.5)
+
+        # Body text has to read on every surface, the busiest included, with
+        # room for the translucent hover and selection overlays drawn on top.
+        busiest = mix(self.background, self.foreground, SURFACE_LIMIT + 0.08)
+        extreme = (1.0, 1.0, 1.0) if self.dark else (0.0, 0.0, 0.0)
+        self.text = readable(self.foreground, busiest, extreme)
+
+        self.base = self.background
+        self.alternate = self.surface(0.04)
+        self.window = self.surface(0.06)
+        self.button = self.surface(0.10)
+        self.dim_text = readable(mix(self.text, self.background, 0.40), self.window, self.text, 3.0)
+
+        self.accent = color("accent", "#3584e4")
+        # Text drawn on the accent: whichever end of the palette reads better.
+        self.on_accent = max((self.background, self.text), key=lambda c: contrast(c, self.accent))
+        if contrast(self.on_accent, self.accent) < 4.5:
+            extremes = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+            self.on_accent = readable(self.on_accent, self.accent,
+                                      max(extremes, key=lambda c: contrast(c, self.accent)))
+
+        # Accent and friends used as text on the plain surfaces.
+        def as_text(name, fallback):
+            return readable(color(name, fallback), self.window, self.text, 3.0)
+
+        self.accent_text = readable(self.accent, self.window, self.text, 3.0)
+        self.link = as_text("blue", "#3584e4")
+        self.visited = as_text("magenta", "#b74aff")
+        self.negative = as_text("red", "#f04a50")
+        self.neutral = as_text("yellow", "#e5a50a")
+        self.positive = as_text("green", "#2ec27e")
+        self.red = color("red", "#f04a50")
+        self.magenta = color("magenta", "#b74aff")
+
+        # Tooltips are inverted, so they stand off whatever is underneath.
+        self.tooltip = self.text
+        self.tooltip_text = readable(self.background, self.tooltip, self.background)
+
+    def surface(self, amount):
+        return mix(self.background, self.foreground, amount)
+
+
+def load_theme(path=COLORS):
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+# ---------------------------------------------------------------------------
+# Kvantum
+
+
+def element_spans(svg, prefix):
+    """(start, end) of every SVG element whose id starts with `prefix`."""
+    spans = []
+    for match in re.finditer(r'\bid="' + re.escape(prefix) + r'[^"]*"', svg):
+        start = svg.rfind("<", 0, match.start())
+        tag = re.match(r"<([A-Za-z:]+)", svg[start:]).group(1)
+        opening_end = svg.index(">", match.end())
+        if svg[opening_end - 1] == "/":
+            spans.append((start, opening_end + 1))
+            continue
+        depth, position = 1, opening_end + 1
+        pattern = re.compile(r"<(/?)" + re.escape(tag) + r"\b[^>]*?(/?)>")
+        while depth:
+            step = pattern.search(svg, position)
+            if step.group(1):
+                depth -= 1
+            elif not step.group(2):
+                depth += 1
+            position = step.end()
+        spans.append((start, position))
+    return spans
+
+
+def build_kvantum(palette):
+    """(svg, kvconfig) for the Kvantum theme."""
+    variant = "KvLibadwaitaDark" if palette.dark else "KvLibadwaita"
+    with open(os.path.join(SOURCE, variant + ".svg"), encoding="utf-8") as f:
+        svg = f.read()
+    with open(os.path.join(SOURCE, variant + ".kvconfig"), encoding="utf-8") as f:
+        config = f.read()
+
+    # The source theme's greys, as lightness: its plainest surface, its busiest
+    # surface (a pressed button) and its text.
+    if palette.dark:
+        plain, busy, ink = luma(rgb("1d1d20")), luma(rgb("797979")), luma(rgb("dfdfdf"))
+    else:
+        plain, busy, ink = 1.0, luma(rgb("a9a9a9")), luma(rgb("444444"))
+
+    def grey(source):
+        """Surfaces stay within SURFACE_LIMIT of the background; the rest of
+        the way to the foreground is for lines, glyphs and text."""
+        level = luma(source)
+        towards_busy = (level - plain) / (busy - plain)
+        if towards_busy <= 1:
+            return palette.surface(max(0.0, towards_busy) * SURFACE_LIMIT)
+        beyond = min(1.0, (level - busy) / (ink - busy))
+        return mix(palette.surface(SURFACE_LIMIT), palette.text, beyond)
 
     def recolor(hex6):
         hex6 = hex6.lower()
@@ -74,15 +192,14 @@ def main():
         source = rgb(hex6)
         hue, saturation, _ = colorsys.rgb_to_hsv(*source)
         if saturation < 0.25:
-            position = (luminance(source) - surface) / (text - surface)
-            return to_hex(mix(background, foreground, position))
+            return to_hex(grey(source))
         # Saturated: an accent of some kind. Paler versions fade to the background.
         fade = max(0.0, 1 - saturation / 0.75) * 0.8
         if 0.5 <= hue <= 0.72:
-            return to_hex(mix(accent, background, fade))
-        if hue > 0.72 and hue < 0.92:
-            return to_hex(mix(magenta, background, fade))
-        return to_hex(mix(red, background, fade))
+            return to_hex(mix(palette.accent, palette.background, fade))
+        if 0.72 < hue < 0.92:
+            return to_hex(mix(palette.magenta, palette.background, fade))
+        return to_hex(mix(palette.red, palette.background, fade))
 
     def recolor_text(content):
         # #rrggbb, optionally followed by an alpha pair, which is kept.
@@ -91,51 +208,183 @@ def main():
             lambda m: "#" + recolor(m.group(1)) + (m.group(2) or ""),
             content)
 
-    with open(os.path.join(SOURCE, variant + ".svg"), encoding="utf-8") as f:
-        svg = recolor_text(f.read())
-    with open(os.path.join(SOURCE, variant + ".kvconfig"), encoding="utf-8") as f:
-        config = f.read()
+    # Tooltip: the source paints it translucent black. Make it the inverted
+    # tooltip color instead; the placeholder survives the general recoloring
+    # (it is in KEEP's spirit: swapped back in afterwards).
+    placeholder = "#00ff01"
+    for start, end in reversed(element_spans(svg, "tooltip-normal")):
+        piece = svg[start:end].replace("fill:#000006", "fill:" + placeholder)
+        piece = re.sub(r"fill-opacity:[0-9.]+", "fill-opacity:1", piece)
+        svg = svg[:start] + piece + svg[end:]
+    parts = svg.split(placeholder)
+    svg = ("#" + to_hex(palette.tooltip)).join(recolor_text(part) for part in parts)
 
-    # Named colors: "white" is text on dark and the text over accent on light.
-    on_accent = to_hex(background)
-    named = {"white": to_hex(foreground) if dark else on_accent,
-             "black": to_hex(background) if dark else to_hex(foreground)}
-    config = re.sub(r"(?m)^(\S*color\s*=\s*)(white|black)\s*$",
-                    lambda m: m.group(1) + "#" + named[m.group(2)], config)
+    # Text. Every widget's surface stays within SURFACE_LIMIT of the
+    # background, which palette.text is guaranteed to read on, so all widget
+    # text is that one color. The source's own choices assume its own greys.
+    # Recolor first: the text colors set below are final and must not be
+    # mapped a second time.
     config = recolor_text(config)
+    text = "#" + to_hex(palette.text)
+    config = re.sub(r"(?m)^(text\.(?:normal|focus|press|toggle)\.color=).*$", r"\g<1>" + text, config)
+    config = re.sub(r"(?m)^(text\.disabled\.color=).*$", r"\g<1>" + text + "80", config)
+    config = re.sub(r"(?m)^(\S*color\s*=\s*)(white|black)\s*$", r"\g<1>" + text, config)
 
-    # The palette Qt apps read. Set outright so it matches the KDE color scheme.
-    general = {
-        "window.color": to_hex(mix(background, foreground, 0.06)),
-        "base.color": to_hex(background),
-        "alt.base.color": to_hex(mix(background, foreground, 0.04)),
-        "button.color": to_hex(mix(background, foreground, 0.10)),
-        "highlight.color": to_hex(accent),
-        "inactive.highlight.color": to_hex(accent),
-        "highlight.text.color": on_accent,
-        "text.color": to_hex(foreground),
-        "window.text.color": to_hex(foreground),
-        "button.text.color": to_hex(foreground),
-        "tooltip.text.color": to_hex(foreground),
-        "link.color": to_hex(color("blue", "#3584e4")),
-        "link.visited.color": to_hex(magenta),
-    }
-    for key, value in general.items():
-        config = re.sub(rf"(?m)^{re.escape(key)}=.*$", f"{key}=#{value}", config, count=1)
+    def section_set(body, section, values):
+        """Set keys inside one [section], adding the ones it does not have."""
+        match = re.search(r"(?ms)^\[" + re.escape(section) + r"\]\n(.*?)(?=^\[|\Z)", body)
+        if not match:
+            return body
+        block = match.group(1)
+        for key, value in values.items():
+            line = f"{key}={value}"
+            if re.search(rf"(?m)^{re.escape(key)}=", block):
+                block = re.sub(rf"(?m)^{re.escape(key)}=.*$", line, block)
+            else:
+                block = line + "\n" + block
+        return body[:match.start(1)] + block + body[match.end(1):]
 
+    tooltip_text = "#" + to_hex(palette.tooltip_text)
+    config = section_set(config, "ToolTip", {
+        "text.normal.color": tooltip_text,
+        "text.focus.color": tooltip_text,
+    })
+    config = section_set(config, "GeneralColors", {
+        "window.color": "#" + to_hex(palette.window),
+        "base.color": "#" + to_hex(palette.base),
+        "alt.base.color": "#" + to_hex(palette.alternate),
+        "button.color": "#" + to_hex(palette.button),
+        "highlight.color": "#" + to_hex(palette.accent),
+        "inactive.highlight.color": "#" + to_hex(palette.accent),
+        "highlight.text.color": "#" + to_hex(palette.on_accent),
+        "text.color": text,
+        "window.text.color": text,
+        "button.text.color": text,
+        "disabled.text.color": text + "80",
+        "tooltip.text.color": tooltip_text,
+        "progress.indicator.text.color": text,
+        "link.color": "#" + to_hex(palette.link),
+        "link.visited.color": "#" + to_hex(palette.visited),
+    })
     # Branch lines in list views read as clutter next to the rest of the look.
     config = re.sub(r"(?m)^tree_branch_line=.*$", "tree_branch_line=false", config)
+    return svg, config
 
-    target = os.path.join(KVANTUM, NAME)
-    os.makedirs(target, exist_ok=True)
-    for extension, content in ((".svg", svg), (".kvconfig", config)):
-        path = os.path.join(target, NAME + extension)
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
-            f.write(content)
-        os.replace(path + ".tmp", path)
 
-    with open(os.path.join(KVANTUM, "kvantum.kvconfig"), "w", encoding="utf-8") as f:
-        f.write(f"[General]\ntheme={NAME}\n")
+# ---------------------------------------------------------------------------
+# KDE color scheme and Qt palette
+
+
+def build_kde_scheme(p):
+    def triple(color):
+        return ",".join(str(round(max(0, min(1, c)) * 255)) for c in color)
+
+    def group(name, background, alternate, text=None, inactive=None):
+        text = text or p.text
+        # On the accent and on tooltips every kind of text is the one color
+        # known to read there.
+        plain = name in ("Selection", "Tooltip")
+        return "\n".join([
+            f"[Colors:{name}]",
+            f"BackgroundNormal={triple(background)}",
+            f"BackgroundAlternate={triple(alternate)}",
+            f"ForegroundNormal={triple(text)}",
+            f"ForegroundInactive={triple(inactive or p.dim_text)}",
+            f"ForegroundActive={triple(text if plain else p.accent_text)}",
+            f"ForegroundLink={triple(text if plain else p.link)}",
+            f"ForegroundVisited={triple(text if plain else p.visited)}",
+            f"ForegroundNegative={triple(text if plain else p.negative)}",
+            f"ForegroundNeutral={triple(text if plain else p.neutral)}",
+            f"ForegroundPositive={triple(text if plain else p.positive)}",
+            f"DecorationFocus={triple(p.accent)}",
+            f"DecorationHover={triple(p.accent)}",
+            "",
+        ])
+
+    return "\n".join([
+        "[General]", f"ColorScheme={NAME}", f"Name={NAME}", "",
+        "[KDE]", "contrast=4", "",
+        "[ColorEffects:Disabled]", f"Color={triple(p.background)}", "ColorAmount=0.55",
+        "ColorEffect=3", "ContrastAmount=0.65", "ContrastEffect=1", "IntensityAmount=0.1",
+        "IntensityEffect=0", "",
+        "[ColorEffects:Inactive]", "ChangeSelectionColor=false", f"Color={triple(p.background)}",
+        "ColorAmount=0", "ColorEffect=0", "ContrastAmount=0", "ContrastEffect=0", "Enable=false",
+        "IntensityAmount=0", "IntensityEffect=0", "",
+        group("View", p.base, p.alternate),
+        group("Window", p.window, p.button),
+        group("Header", p.window, p.button),
+        group("Button", p.button, p.surface(0.14)),
+        group("Complementary", p.button, p.surface(0.14)),
+        group("Selection", p.accent, mix(p.accent, p.background, 0.25), p.on_accent,
+              mix(p.on_accent, p.accent, 0.25)),
+        group("Tooltip", p.tooltip, p.tooltip, p.tooltip_text,
+              mix(p.tooltip_text, p.tooltip, 0.25)),
+        "[WM]", f"activeBackground={triple(p.window)}", f"activeForeground={triple(p.text)}",
+        f"inactiveBackground={triple(p.window)}", f"inactiveForeground={triple(p.dim_text)}", "",
+    ])
+
+
+def build_qt_palette(p):
+    def roles(text):
+        colors = [
+            text,                # WindowText
+            p.button,            # Button
+            p.background,        # Light
+            p.surface(0.05),     # Midlight
+            p.surface(0.30),     # Dark
+            p.surface(0.20),     # Mid
+            text,                # Text
+            p.text,              # BrightText
+            text,                # ButtonText
+            p.base,              # Base
+            p.window,            # Window
+            p.surface(0.45),     # Shadow
+            p.accent,            # Highlight
+            p.on_accent,         # HighlightedText
+            p.link,              # Link
+            p.visited,           # LinkVisited
+            p.alternate,         # AlternateBase
+            p.background,        # NoRole
+            p.tooltip,           # ToolTipBase
+            p.tooltip_text,      # ToolTipText
+            p.dim_text,          # PlaceholderText
+        ]
+        return ", ".join("#ff" + to_hex(c) for c in colors)
+
+    disabled = mix(p.text, p.background, 0.55)
+    return "\n".join([
+        "[ColorScheme]",
+        "active_colors=" + roles(p.text),
+        "disabled_colors=" + roles(disabled),
+        "inactive_colors=" + roles(p.text),
+        "",
+    ])
+
+
+# ---------------------------------------------------------------------------
+
+
+def write(path, content):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(path + ".tmp", path)
+
+
+def main():
+    # An optional argument names another theme's colors.toml, to preview it.
+    try:
+        palette = Palette(load_theme(sys.argv[1] if len(sys.argv) > 1 else COLORS))
+    except OSError as error:
+        sys.exit(f"omarchy-kvantum-theme: {error}")
+
+    svg, config = build_kvantum(palette)
+    kvantum = os.path.join(CONFIG, "Kvantum")
+    write(os.path.join(kvantum, NAME, NAME + ".svg"), svg)
+    write(os.path.join(kvantum, NAME, NAME + ".kvconfig"), config)
+    write(os.path.join(kvantum, "kvantum.kvconfig"), f"[General]\ntheme={NAME}\n")
+    write(os.path.join(DATA, "color-schemes", NAME + ".colors"), build_kde_scheme(palette))
+    write(os.path.join(CONFIG, "qt6ct", "colors", "omarchy.conf"), build_qt_palette(palette))
 
 
 if __name__ == "__main__":
