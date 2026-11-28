@@ -4,6 +4,7 @@
 # change Omarchy renders two files from ~/.config/omarchy/themed/:
 #   kde.colors          a KDE color scheme, installed here as "Omarchy"
 #   qt6ct-colors.conf   the matching Qt palette, handed to qt6ct
+# and omarchy-kvantum-theme rebuilds the Kvantum widget theme to match.
 # Dolphin is started with qt6ct as its Qt platform theme (see
 # ~/.local/share/applications/org.kde.dolphin.desktop) so the palette is in
 # place before its window is built; Dolphin 26.08 otherwise draws file names
@@ -29,7 +30,7 @@ color_scheme_path=$qt6ct/colors/omarchy.conf
 custom_palette=true
 icon_theme=breeze
 standard_dialogs=default
-style=Fusion
+style=kvantum
 
 [Fonts]
 fixed="Adwaita Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
@@ -38,6 +39,12 @@ CONF
   fi
   # qt6ct watches its config; touching it makes open apps reload the palette.
   touch "$qt6ct/qt6ct.conf"
+fi
+
+# Widget look: Kvantum's libadwaita theme (the rounded GNOME look of Files),
+# recolored from the Omarchy theme.
+if command -v omarchy-kvantum-theme >/dev/null; then
+  omarchy-kvantum-theme
 fi
 
 # An open Dolphin keeps the palette it started with, so restart it: ask it to

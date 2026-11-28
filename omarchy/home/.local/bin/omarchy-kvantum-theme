@@ -1,0 +1,142 @@
+#!/usr/bin/python3
+"""Build a Kvantum theme called "Omarchy" from the current Omarchy theme.
+
+Takes the KvLibadwaita theme (GNOME/libadwaita look for Qt apps, stored in
+~/.local/share/omarchy-kvantum) and recolors it: greys are mapped onto the
+theme's background-to-foreground ramp, blues become the accent color. The
+light or dark variant is picked from the theme's mode.
+
+Run by the theme-set hook kde-colors; safe to run by hand.
+"""
+
+import colorsys
+import os
+import re
+import sys
+import tomllib
+
+HOME = os.path.expanduser("~")
+COLORS = os.path.join(HOME, ".local/state/omarchy/current/theme/colors.toml")
+SOURCE = os.path.join(HOME, ".local/share/omarchy-kvantum")
+KVANTUM = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "Kvantum")
+NAME = "Omarchy"
+
+# Black the SVG uses for shadows and translucent overlays; left alone.
+KEEP = {"000006", "000000"}
+
+
+def rgb(hex6):
+    return tuple(int(hex6[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def to_hex(color):
+    return "".join(f"{round(max(0, min(1, c)) * 255):02x}" for c in color)
+
+
+def mix(a, b, amount):
+    """a with `amount` (0..1) of b."""
+    amount = max(0.0, min(1.0, amount))
+    return tuple(x + (y - x) * amount for x, y in zip(a, b))
+
+
+def luminance(color):
+    return 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
+
+
+def main():
+    try:
+        with open(COLORS, "rb") as f:
+            theme = tomllib.load(f)
+    except OSError as error:
+        sys.exit(f"omarchy-kvantum-theme: {error}")
+
+    def color(name, fallback):
+        value = str(theme.get(name, fallback)).lstrip("#")
+        return rgb(value if re.fullmatch(r"[0-9a-fA-F]{6}", value) else fallback.lstrip("#"))
+
+    background = color("background", "#ffffff")
+    foreground = color("foreground", "#444444")
+    accent = color("accent", "#3584e4")
+    red = color("red", "#f04a50")
+    magenta = color("magenta", "#b74aff")
+    dark = str(theme.get("mode", "")) == "dark" or (
+        "mode" not in theme and luminance(background) < 0.5)
+
+    variant = "KvLibadwaitaDark" if dark else "KvLibadwaita"
+    # The grey the source theme uses for its plainest surface and for its text.
+    surface = luminance(rgb("1d1d20")) if dark else 1.0
+    text = 1.0 if dark else luminance(rgb("444444"))
+
+    def recolor(hex6):
+        hex6 = hex6.lower()
+        if hex6 in KEEP:
+            return hex6
+        source = rgb(hex6)
+        hue, saturation, _ = colorsys.rgb_to_hsv(*source)
+        if saturation < 0.25:
+            position = (luminance(source) - surface) / (text - surface)
+            return to_hex(mix(background, foreground, position))
+        # Saturated: an accent of some kind. Paler versions fade to the background.
+        fade = max(0.0, 1 - saturation / 0.75) * 0.8
+        if 0.5 <= hue <= 0.72:
+            return to_hex(mix(accent, background, fade))
+        if hue > 0.72 and hue < 0.92:
+            return to_hex(mix(magenta, background, fade))
+        return to_hex(mix(red, background, fade))
+
+    def recolor_text(content):
+        # #rrggbb, optionally followed by an alpha pair, which is kept.
+        return re.sub(
+            r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?\b",
+            lambda m: "#" + recolor(m.group(1)) + (m.group(2) or ""),
+            content)
+
+    with open(os.path.join(SOURCE, variant + ".svg"), encoding="utf-8") as f:
+        svg = recolor_text(f.read())
+    with open(os.path.join(SOURCE, variant + ".kvconfig"), encoding="utf-8") as f:
+        config = f.read()
+
+    # Named colors: "white" is text on dark and the text over accent on light.
+    on_accent = to_hex(background)
+    named = {"white": to_hex(foreground) if dark else on_accent,
+             "black": to_hex(background) if dark else to_hex(foreground)}
+    config = re.sub(r"(?m)^(\S*color\s*=\s*)(white|black)\s*$",
+                    lambda m: m.group(1) + "#" + named[m.group(2)], config)
+    config = recolor_text(config)
+
+    # The palette Qt apps read. Set outright so it matches the KDE color scheme.
+    general = {
+        "window.color": to_hex(mix(background, foreground, 0.06)),
+        "base.color": to_hex(background),
+        "alt.base.color": to_hex(mix(background, foreground, 0.04)),
+        "button.color": to_hex(mix(background, foreground, 0.10)),
+        "highlight.color": to_hex(accent),
+        "inactive.highlight.color": to_hex(accent),
+        "highlight.text.color": on_accent,
+        "text.color": to_hex(foreground),
+        "window.text.color": to_hex(foreground),
+        "button.text.color": to_hex(foreground),
+        "tooltip.text.color": to_hex(foreground),
+        "link.color": to_hex(color("blue", "#3584e4")),
+        "link.visited.color": to_hex(magenta),
+    }
+    for key, value in general.items():
+        config = re.sub(rf"(?m)^{re.escape(key)}=.*$", f"{key}=#{value}", config, count=1)
+
+    # Branch lines in list views read as clutter next to the rest of the look.
+    config = re.sub(r"(?m)^tree_branch_line=.*$", "tree_branch_line=false", config)
+
+    target = os.path.join(KVANTUM, NAME)
+    os.makedirs(target, exist_ok=True)
+    for extension, content in ((".svg", svg), (".kvconfig", config)):
+        path = os.path.join(target, NAME + extension)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(path + ".tmp", path)
+
+    with open(os.path.join(KVANTUM, "kvantum.kvconfig"), "w", encoding="utf-8") as f:
+        f.write(f"[General]\ntheme={NAME}\n")
+
+
+if __name__ == "__main__":
+    main()

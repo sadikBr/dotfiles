@@ -17,6 +17,7 @@ claude-desktop
 # File manager, themed from Omarchy through qt6ct (see README)
 dolphin
 qt6ct
+kvantum
 
 # Dictation (the default set in ~/.config/omarchy/defaults/dictation)
 superwhisper-bin

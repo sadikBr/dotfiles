@@ -72,6 +72,12 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   service file start Dolphin with `QT_QPA_PLATFORMTHEME=qt6ct`. Dolphin 26.08
   otherwise draws file names in black whatever the theme; once a release
   carries the upstream fix these two overrides and qt6ct can go.
+- `home/.local/bin/omarchy-kvantum-theme` gives Dolphin the rounded look of
+  GNOME Files: it recolors the KvLibadwaita Kvantum theme (GPL-3, a copy with
+  its license is in `home/.local/share/omarchy-kvantum/`) from the Omarchy
+  theme, picking the light or dark variant, and writes it to
+  `~/.config/Kvantum/Omarchy`. The hook runs it on every theme change, and
+  qt6ct uses `kvantum` as the widget style.
 - Dolphin cannot repaint itself with new colors while running, so the hook
   restarts it on a theme switch: it quits (saving its open tabs) and starts
   again on the same workspace with those tabs restored.
