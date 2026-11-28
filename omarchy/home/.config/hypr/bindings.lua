@@ -46,3 +46,9 @@ o.rebind("SUPER + SHIFT + R", "Screenrecording", "omarchy-capture-screenrecordin
 -- omacast clipboard history on Super+V (was: universal paste). Omarchy's own
 -- clipboard manager stays on Super+Ctrl+V.
 o.rebind("SUPER + V", "omacast clipboard history", hl.dsp.global("omacast:clipboard"), { submap_universal = true })
+
+-- Step to the workspace on the left or right with Super+Ctrl+arrows
+-- (was: move focus between grouped windows). Steps by number, so it also
+-- reaches empty workspaces.
+o.rebind("SUPER + CTRL + LEFT", "Previous workspace", hl.dsp.focus({ workspace = "r-1" }))
+o.rebind("SUPER + CTRL + RIGHT", "Next workspace", hl.dsp.focus({ workspace = "r+1" }))

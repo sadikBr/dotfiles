@@ -36,7 +36,7 @@ copied into `home/` once by hand.
 
 | File | Change |
 |---|---|
-| `bindings.lua` | Super+Shift+S screenshot (was Google Maps), Super+Shift+R screen recording, Super+V omacast clipboard history (was universal paste), Super+Shift+K on-screen keyboard, tablet-mode switches start/stop `osk-auto` |
+| `bindings.lua` | Super+Shift+S screenshot (was Google Maps), Super+Shift+R screen recording, Super+V omacast clipboard history (was universal paste), Super+Shift+K on-screen keyboard, Super+Ctrl+Left/Right previous/next workspace (was grouped-window focus), tablet-mode switches start/stop `osk-auto` |
 | `omacast.lua` | Super+Space opens omacast (was the Omarchy menu), plus its submap and blur rule |
 | `hyprland.lua` | Loads `windows.lua` and `omacast.lua` |
 | `input.lua` | English + Arabic layouts switched with Alt+Shift; natural touchpad scrolling |
