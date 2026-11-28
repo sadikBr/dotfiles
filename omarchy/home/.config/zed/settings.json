@@ -1,0 +1,100 @@
+{
+    "edit_predictions": {
+        "mode": "subtle",
+    },
+    "cli_default_open_behavior": "new_window",
+    "minimum_split_diff_width": 100.0,
+    "terminal": {
+        "font_family": "CaskaydiaCove Nerd Font",
+        "dock": "bottom",
+    },
+    "outline_panel": {
+        "dock": "left",
+    },
+    "collaboration_panel": {
+        "dock": "left",
+    },
+    "agent": {
+        "dock": "right",
+        "favorite_models": [],
+        "model_parameters": [],
+    },
+    "git_panel": {
+        "dock": "left",
+        "tree_view": true,
+    },
+    "project_panel": {
+        "dock": "left",
+        "hide_root": true,
+        "hide_hidden": true,
+    },
+    "title_bar": {
+        "show_branch_status_icon": true,
+    },
+    "tab_bar": {
+        "show_nav_history_buttons": false,
+        "show_tab_bar_buttons": false,
+    },
+    "file_scan_exclusions": ["*.uid", "*.import", "**/node_modules/**"],
+    "rounded_selection": false,
+    "current_line_highlight": "gutter",
+    "gutter": {
+        "min_line_number_digits": 0,
+    },
+    "tabs": {
+        "file_icons": true,
+        "show_diagnostics": "all",
+    },
+    "inlay_hints": {
+        "enabled": true,
+    },
+    "colorize_brackets": true,
+    "show_whitespaces": "all",
+    "tab_size": 4,
+    "icon_theme": {
+        "mode": "system",
+        "light": "Catppuccin Latte",
+        "dark": "Catppuccin Latte",
+    },
+    "drop_target_size": 0.2,
+    "relative_line_numbers": "enabled",
+    "vim": {
+        "toggle_relative_line_numbers": true,
+    },
+    "diagnostics": {
+        "button": true,
+        "include_warnings": true,
+        "lsp_pull_diagnostics": {
+            "enabled": true,
+            "debounce_ms": 50,
+        },
+        "inline": {
+            "enabled": true,
+            "update_debounce_ms": 150,
+            "padding": 4,
+            "min_column": 0,
+            "max_severity": null,
+        },
+    },
+    "buffer_line_height": "comfortable",
+    "buffer_font_weight": 400,
+    "buffer_font_family": "JetBrainsMono Nerd Font",
+    "agent_servers": {
+        "claude": {
+            "type": "registry",
+        },
+    },
+    "vim_mode": true,
+    "ui_font_size": 14,
+    "ui_font_family": "RobotoMono Nerd Font",
+    "buffer_font_size": 14,
+    "format_on_save": "on",
+    "scrollbar": {
+        "show": "auto",
+    },
+    "theme": {
+        "mode": "system",
+        "light": "Rosé Pine Dawn",
+        "dark": "VSCode Dark Modern",
+    },
+}

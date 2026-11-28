@@ -1,0 +1,24 @@
+# Packages added on top of a stock Omarchy install (official and Omarchy repos).
+
+# Shell
+zsh
+zsh-autosuggestions
+zsh-completions
+zsh-syntax-highlighting
+
+# Editors and apps
+zed
+omazed
+neovim
+intellij-idea-oss
+zen-browser-bin
+claude-desktop
+
+# Dictation (the default set in ~/.config/omarchy/defaults/dictation)
+superwhisper-bin
+
+# Fingerprint reader and tools
+fprintd
+libfprint-git
+usbutils
+openssh

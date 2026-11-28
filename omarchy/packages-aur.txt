@@ -1,0 +1,4 @@
+# AUR packages.
+
+# On-screen keyboard used by osk-toggle / osk-auto
+wvkbd

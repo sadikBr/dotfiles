@@ -1,0 +1,28 @@
+#!/bin/bash
+
+# Show or hide the wvkbd on-screen keyboard. Started on first use, coloured
+# from the current Omarchy theme.
+
+if pkill -RTMIN -x wvkbd-mobintl; then
+  exit 0
+fi
+
+colors="$HOME/.local/state/omarchy/current/theme/colors.toml"
+
+color() {
+  local value
+  value=$(sed -nE "s/^$1 = \"#([0-9a-fA-F]{6})\".*/\1/p" "$colors" 2>/dev/null | head -n1)
+  echo "${value:-$2}"
+}
+
+setsid -f wvkbd-mobintl -L 260 -R 6 --wayland-layer overlay \
+  --bg "$(color darker_background e1dbd5)" \
+  --fg "$(color background faf4ed)" \
+  --fg-sp "$(color dark_background ede7e1)" \
+  --text "$(color foreground 575279)" \
+  --text-sp "$(color foreground 575279)" \
+  --press "$(color accent 56949f)" \
+  --press-sp "$(color accent 56949f)" \
+  --text-press "$(color background faf4ed)" \
+  --text-press-sp "$(color background faf4ed)" \
+  >/dev/null 2>&1

@@ -1,0 +1,63 @@
+#!/bin/bash
+
+# Tablet-mode helper. Hyprland starts this when the laptop is folded into a
+# tablet and stops it when unfolded (see ~/.config/hypr/bindings.lua).
+#
+# While running:
+#   - the on-screen keyboard shows whenever a text field gets focus and hides
+#     when focus leaves. Text-field focus is read from fcitx5, which already
+#     tracks it for every app.
+#   - the touch navigation strip (shell plugin bsadik.tablet-nav) is shown.
+#
+# Usage: osk-auto start|stop|status
+
+pidfile="${XDG_RUNTIME_DIR:-/tmp}/osk-auto.pid"
+
+running() {
+  [[ -r $pidfile ]] && kill -0 "$(<"$pidfile")" 2>/dev/null
+}
+
+show() {
+  pkill -USR2 -x wvkbd-mobintl || osk-toggle
+}
+
+hide() {
+  pkill -USR1 -x wvkbd-mobintl
+}
+
+text_field_focused() {
+  busctl --user call org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1 DebugInfo 2>/dev/null |
+    grep -q 'focus:1'
+}
+
+case "$1" in
+start)
+  running || setsid -f "$0" run >/dev/null 2>&1
+  omarchy-shell -q bsadik.tablet-nav show
+  ;;
+stop)
+  running && kill "$(<"$pidfile")"
+  rm -f "$pidfile"
+  hide
+  omarchy-shell -q bsadik.tablet-nav hide
+  ;;
+status)
+  running && echo "running" || echo "stopped"
+  ;;
+run)
+  echo $$ >"$pidfile"
+  last=0
+  while true; do
+    if text_field_focused; then now=1; else now=0; fi
+    if [[ $now != "$last" ]]; then
+      if [[ $now == 1 ]]; then show; else hide; fi
+      last=$now
+    fi
+    sleep 0.3
+  done
+  ;;
+*)
+  echo "Usage: osk-auto start|stop|status" >&2
+  exit 1
+  ;;
+esac

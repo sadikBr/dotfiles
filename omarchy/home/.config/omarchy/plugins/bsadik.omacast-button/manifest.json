@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.omacast-button",
+  "name": "omacast button",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Opens the omacast launcher from the bar",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Button.qml"
+  },
+  "barWidget": {
+    "displayName": "omacast button",
+    "description": "Opens the omacast launcher",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "left"
+  }
+}

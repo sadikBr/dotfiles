@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.tablet-nav",
+  "name": "Tablet navigation",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Touch buttons for moving between windows and workspaces while the laptop is folded into a tablet",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "TabletNav.qml"
+  }
+}

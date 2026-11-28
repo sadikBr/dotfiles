@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.osk",
+  "name": "On-screen keyboard",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Shows or hides the on-screen keyboard",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Osk.qml"
+  },
+  "barWidget": {
+    "displayName": "On-screen keyboard",
+    "description": "Shows or hides the on-screen keyboard",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
