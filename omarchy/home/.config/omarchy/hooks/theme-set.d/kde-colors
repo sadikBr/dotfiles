@@ -39,3 +39,30 @@ CONF
   # qt6ct watches its config; touching it makes open apps reload the palette.
   touch "$qt6ct/qt6ct.conf"
 fi
+
+# An open Dolphin keeps the palette it started with, so restart it: ask it to
+# quit (it saves its open tabs), then start it again on the workspace each of
+# its windows was on, where it restores those tabs.
+restart_dolphin() {
+  command -v hyprctl >/dev/null && command -v jq >/dev/null || return 0
+
+  local windows pids pid workspace waited=0
+  windows=$(hyprctl clients -j 2>/dev/null |
+    jq -r '.[] | select(.class == "org.kde.dolphin") | "\(.pid) \(.workspace.name)"')
+  pids=$(pgrep -x dolphin)
+  [[ -n $pids ]] || return 0
+
+  for pid in $pids; do
+    busctl --user call "org.kde.dolphin-$pid" /MainApplication \
+      org.qtproject.Qt.QCoreApplication quit >/dev/null 2>&1 || kill "$pid" 2>/dev/null
+  done
+  while pgrep -x dolphin >/dev/null && ((waited++ < 30)); do sleep 0.1; done
+  pkill -x dolphin 2>/dev/null
+
+  while read -r pid workspace; do
+    [[ -n $workspace ]] || continue
+    hyprctl dispatch "hl.dsp.exec_cmd(\"env QT_QPA_PLATFORMTHEME=qt6ct dolphin\", { workspace = \"$workspace silent\" })" >/dev/null
+  done <<<"$windows"
+}
+
+restart_dolphin
