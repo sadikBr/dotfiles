@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.auto-theme",
+  "name": "Auto theme",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Switches between a light and a dark Omarchy theme at set times of day",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "AutoTheme.qml"
+  },
+  "barWidget": {
+    "displayName": "Auto theme",
+    "description": "Light theme by day, dark theme by night; click to switch by hand",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

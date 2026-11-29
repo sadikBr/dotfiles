@@ -79,6 +79,13 @@
           "id": "omarchy.audio"
         },
         {
+          "id": "bsadik.auto-theme",
+          "light": "azure",
+          "dark": "azure-dark",
+          "lightAt": "07:00",
+          "darkAt": "19:00"
+        },
+        {
           "id": "bsadik.monitor"
         },
         {
