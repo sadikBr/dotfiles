@@ -6,8 +6,9 @@ zsh-autosuggestions
 zsh-completions
 zsh-syntax-highlighting
 
-# Fonts (CaskaydiaCove Nerd Font, used by foot)
+# Fonts (CaskaydiaCove Nerd Font for foot, RobotoMono Nerd Font for Zed's UI)
 ttf-cascadia-code-nerd
+ttf-roboto-mono-nerd
 
 # Editors and apps
 zed

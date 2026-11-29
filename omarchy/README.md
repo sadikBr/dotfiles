@@ -103,8 +103,9 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from
   `ttf-cascadia-code-nerd` in `packages.txt`).
 - `home/.config/zed/settings.json`: Zed settings as used on Omarchy (the theme
-  and font follow Omarchy through omazed). The older standalone config stays in
-  `../zed/`.
+  and buffer font follow Omarchy through omazed; the UI font is RobotoMono Nerd
+  Font, from `ttf-roboto-mono-nerd` in `packages.txt`). The older standalone
+  config stays in `../zed/`.
 - `home/.config/mise/config.toml`: bun, java, python.
 - `packages.txt`, `packages-aur.txt`: packages added on top of stock Omarchy.
 - `machine/hp-laptop/monitors.lua`: 1.25x scale for the HP laptop's display.
