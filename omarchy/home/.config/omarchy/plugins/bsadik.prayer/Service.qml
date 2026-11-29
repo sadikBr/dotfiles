@@ -193,17 +193,34 @@ Item {
   property string playingPrayer: ""
   readonly property bool playing: player.running
 
+  // A recording of your own at this path wins over the bundled one. It lives
+  // outside the plugin folder so it never ends up in the dotfiles repo.
+  readonly property string customAdhan: Quickshell.env("HOME") + "/.local/share/omarchy-prayer/adhan.opus"
+
   function playAdhan(prayer) {
     if (player.running) player.running = false
     playingPrayer = prayer || ""
+    // Check for the custom file at play time, so dropping one in needs no reload.
+    customCheck.running = false
+    customCheck.running = true
+  }
+
+  function startPlayer(file) {
     player.command = ["mpv", "--no-video", "--no-terminal", "--really-quiet",
-      "--volume=" + settings.volume, "--", bundledAdhan]
+      "--volume=" + settings.volume, "--", file]
     player.running = true
   }
 
   function stopAdhan() {
+    customCheck.running = false
     player.running = false
     playingPrayer = ""
+  }
+
+  Process {
+    id: customCheck
+    command: ["test", "-r", root.customAdhan]
+    onExited: function(code) { root.startPlayer(code === 0 ? root.customAdhan : root.bundledAdhan) }
   }
 
   Process {
