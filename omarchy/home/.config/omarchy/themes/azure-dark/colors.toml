@@ -1,0 +1,32 @@
+mode = "dark"
+
+# The dark counterpart of Azure, built around hsl(200, 100%, 50%).
+accent = "#00aaff"
+selection = "#16384f"
+muted = "#3a566b"
+
+background = "#0b1a26"
+dark_background = "#08141d"
+darker_background = "#050e15"
+lighter_background = "#12283a"
+
+foreground = "#c9e2f2"
+dark_foreground = "#5f7f95"
+light_foreground = "#a9cbe0"
+bright_foreground = "#e8f5fd"
+
+red = "#ff6b8b"
+yellow = "#f2c264"
+orange = "#ff9a62"
+green = "#4fd6a0"
+cyan = "#3cc8dc"
+blue = "#33bbff"
+magenta = "#b08cff"
+brown = "#8a6a4a"
+
+bright_red = "#ff8aa4"
+bright_yellow = "#ffd583"
+bright_green = "#74e6b8"
+bright_cyan = "#6adcee"
+bright_blue = "#66ccff"
+bright_magenta = "#c7abff"

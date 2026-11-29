@@ -61,6 +61,9 @@ copied into `home/` once by hand.
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three
   wallpapers (the Omarchy plants illustration redone in blues with a sun
   glow and distant hills, layered waves, a soft glow). Apply with `omarchy theme set azure`.
+- `themes/azure-dark/`: its dark counterpart, same accent on a deep navy
+  background, with night versions of the three wallpapers (moon, stars).
+  Apply with `omarchy theme set azure-dark`.
 - `defaults/`: Claude as the default agent, Superwhisper as default dictation.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
