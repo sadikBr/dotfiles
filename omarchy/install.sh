@@ -79,7 +79,7 @@ fi
 
 if ((!files_only)); then
   say "Setting the theme"
-  omarchy theme set "Rose Pine"
+  omarchy theme set azure
 fi
 
 say "Reloading"

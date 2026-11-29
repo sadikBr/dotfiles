@@ -59,8 +59,8 @@ copied into `home/` once by hand.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three
-  wallpapers (the Omarchy plants illustration recolored into blues, layered
-  waves, a soft glow). Apply with `omarchy theme set azure`.
+  wallpapers (the Omarchy plants illustration redone in blues with a sun
+  glow and distant hills, layered waves, a soft glow). Apply with `omarchy theme set azure`.
 - `defaults/`: Claude as the default agent, Superwhisper as default dictation.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
@@ -80,7 +80,7 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
 - `machine/hp-laptop/monitors.lua`: 1.25x scale for the HP laptop's display.
   Per-machine, so only applied with `--machine hp-laptop`.
 
-Theme: Rose Pine (set by `install.sh`). System font: JetBrainsMono Nerd Font
+Theme: Azure, my own (set by `install.sh`). System font: JetBrainsMono Nerd Font
 (the Omarchy default).
 
 ## Not automated
