@@ -19,13 +19,13 @@ assert.strictEqual(M.period(23 * 60, 20 * 60, 4 * 60), "light")
 assert.strictEqual(M.period(3 * 60, 20 * 60, 4 * 60), "light")
 assert.strictEqual(M.period(12 * 60, 20 * 60, 4 * 60), "dark")
 
-assert.strictEqual(M.periodKey(at(2026, 11, 29, 12, 0), L, D), "light@2026-11-29T07:00")
-assert.strictEqual(M.periodKey(at(2026, 11, 29, 19, 0), L, D), "dark@2026-11-29T19:00")
-assert.strictEqual(M.periodKey(at(2026, 11, 29, 23, 59), L, D), "dark@2026-11-29T19:00")
+assert.strictEqual(M.periodKey(at(2026, 11, 29, 12, 0), L, D), "light@2026-11-29")
+assert.strictEqual(M.periodKey(at(2026, 11, 29, 19, 0), L, D), "dark@2026-11-29")
+assert.strictEqual(M.periodKey(at(2026, 11, 29, 23, 59), L, D), "dark@2026-11-29")
 // after midnight it is still the night that began the evening before
-assert.strictEqual(M.periodKey(at(2026, 11, 30, 2, 0), L, D), "dark@2026-11-29T19:00")
-assert.strictEqual(M.periodKey(at(2026, 12, 1, 6, 59), L, D), "dark@2026-11-30T19:00")
-assert.strictEqual(M.periodKey(at(2026, 12, 1, 7, 0), L, D), "light@2026-12-01T07:00")
+assert.strictEqual(M.periodKey(at(2026, 11, 30, 2, 0), L, D), "dark@2026-11-29")
+assert.strictEqual(M.periodKey(at(2026, 12, 1, 6, 59), L, D), "dark@2026-11-30")
+assert.strictEqual(M.periodKey(at(2026, 12, 1, 7, 0), L, D), "light@2026-12-01")
 // the key changes exactly at each switch and nowhere else
 let previous = null, changes = 0
 for (let m = 0; m < 48 * 60; m++) {
@@ -48,12 +48,18 @@ assert.strictEqual(M.parseState("not json"), "")
 assert.strictEqual(M.parseState('{"handled":"dark@x"}'), "dark@x")
 assert.strictEqual(M.parseState('{"handled":5}'), "")
 
-const defaults = { auto: true, lightAt: 420, darkAt: 1140, light: "azure", dark: "azure-dark", nightlight: false }
+const defaults = { auto: true, lightAt: 420, darkAt: 1140, light: "azure", dark: "azure-dark", nightlight: false,
+  followSun: false, lightOffset: 0, darkOffset: 0 }
 assert.deepStrictEqual(M.parseConfig("", defaults), defaults)
 assert.deepStrictEqual(M.parseConfig("[1]", defaults), defaults)
 assert.deepStrictEqual(
   M.parseConfig('{"auto":false,"lightAt":"06:30","darkAt":"20:15","light":"white","dark":"nord","nightlight":true}', defaults),
-  { auto: false, lightAt: 390, darkAt: 1215, light: "white", dark: "nord", nightlight: true })
+  { auto: false, lightAt: 390, darkAt: 1215, light: "white", dark: "nord", nightlight: true,
+    followSun: false, lightOffset: 0, darkOffset: 0 })
+assert.deepStrictEqual(
+  M.parseConfig('{"followSun":true,"lightOffset":30,"darkOffset":-9999}', defaults),
+  Object.assign({}, defaults, { followSun: true, lightOffset: 30, darkOffset: -180 }))
+assert.deepStrictEqual(M.parseConfig('{"followSun":"yes","lightOffset":"30"}', defaults), defaults)
 // malformed values keep their defaults; a theme name can never carry shell syntax
 assert.deepStrictEqual(
   M.parseConfig('{"auto":"no","lightAt":"99:00","light":"a; rm -rf ~","dark":"$(id)","nightlight":1}', defaults), defaults)
@@ -76,4 +82,38 @@ assert.strictEqual(M.cycle(["a", "b"], "zz", 1), "a")
 assert.strictEqual(M.cycle([], "x", 1), "x")
 assert.strictEqual(M.themeLabel("azure-dark"), "Azure Dark")
 assert.strictEqual(M.themeLabel("retro-82"), "Retro 82")
+// a night keeps its name across midnight even when the switch times have moved
+assert.strictEqual(M.periodKey(at(2026, 11, 29, 23, 0), 433, 1040), M.periodKey(at(2026, 11, 30, 1, 0), 434, 1039))
+
+assert.strictEqual(M.formatOffset(0), "")
+assert.strictEqual(M.formatOffset(15), "+15min")
+assert.strictEqual(M.formatOffset(-90), "-1h 30min")
+
+const near = (got, want, slack) => assert.ok(Math.abs(got - want) <= slack, `${got} is not within ${slack} of ${want}`)
+// Near Rabat on 29 November, by hand: solar noon about 12:16 UTC (6.8 degrees
+// west, equation of time +11.5 min) and a day about 10h08 long.
+const rabat = M.sunTimesUtc(at(2026, 11, 29, 12, 0), 33.80333, -6.79461)
+near(rabat.rise, 7 * 60 + 12, 4)
+near(rabat.set, 17 * 60 + 20, 4)
+// Equator at the March equinox: about twelve hours of day around 12:07 UTC solar noon
+const quito = M.sunTimesUtc(at(2026, 3, 20, 12, 0), 0, 0)
+near(quito.set - quito.rise, 12 * 60 + 7, 6)
+// Midsummer in London: published 04:43 and 21:21 BST, which is 03:43 and 20:21 UTC
+const london = M.sunTimesUtc(at(2026, 6, 21, 12, 0), 51.5074, -0.1278)
+near(london.rise, 3 * 60 + 43, 4)
+near(london.set, 20 * 60 + 21, 4)
+// No sunrise in the polar night, no sunset under the midnight sun
+assert.strictEqual(M.sunTimesUtc(at(2026, 12, 21, 12, 0), 78.2, 15.6), null)
+assert.strictEqual(M.sunTimesUtc(at(2026, 6, 21, 12, 0), 78.2, 15.6), null)
+
+const shellJson = JSON.stringify({ bar: { layout: {
+  center: [{ id: "omarchy.clock" }],
+  centerEnd: [{ id: "omarchy.elsewhen", cities: [
+    { name: "Nowhere", zone: "Etc/UTC" },
+    { name: "Ain El Aouda", zone: "Africa/Casablanca", lat: 33.80333, lon: -6.79461 }] }] } } })
+assert.deepStrictEqual(M.findLocation(shellJson), { name: "Ain El Aouda", lat: 33.80333, lon: -6.79461 })
+assert.strictEqual(M.findLocation('{"bar":{"layout":{"right":[{"id":"omarchy.audio"}]}}}'), null)
+assert.strictEqual(M.findLocation("nonsense"), null)
+assert.strictEqual(M.findLocation(JSON.stringify({ bar: { layout: { left: [{ id: "x.elsewhen", cities: [{ lat: 999, lon: 0 }] }] } } })), null)
+
 console.log("all tests passed")

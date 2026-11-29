@@ -71,6 +71,48 @@ hl.config({
 hl.config({
   input = {
     kb_layout = "us,ara",
-    kb_options = "omarchy:shift_caps_compose,grp:alt_shift_toggle",
+    kb_options = "omarchy:shift_caps_compose",
   },
 })
+
+-- The Alt + Shift switch is done here rather than with the XKB option
+-- grp:alt_shift_toggle. That option rewrites what Alt and Shift mean while
+-- both are held, which broke every Super + Shift + Alt shortcut.
+--
+-- Pressing one of the two keys while only the other is held arms the switch;
+-- letting either go within half a second makes it. Holding Super or Ctrl as
+-- well never arms it, so those shortcuts pass through untouched.
+-- Keys are named by code (50, 62 = Shift; 64 = left Alt) so the layout that is
+-- active doesn't change what they match.
+local layout_switch = { armed = false, generation = 0 }
+
+local function arm_layout_switch()
+  layout_switch.armed = true
+  layout_switch.generation = layout_switch.generation + 1
+  local mine = layout_switch.generation
+  hl.timer(function()
+    if layout_switch.generation == mine then
+      layout_switch.armed = false
+    end
+  end, { timeout = 500, type = "oneshot" })
+end
+
+local function switch_layout()
+  if not layout_switch.armed then
+    return
+  end
+  layout_switch.armed = false
+  hl.exec_cmd("hyprctl switchxkblayout all next")
+end
+
+-- Neither half takes the key from apps: both are non-consuming.
+local passive = { non_consuming = true, transparent = true }
+o.bind("ALT + code:50", "Switch keyboard layout (Alt + Shift)", arm_layout_switch, passive)
+-- Whether a modifier counts itself while it is going down is Hyprland's
+-- business; arm on either reading.
+for _, keys in ipairs({ "ALT + code:62", "SHIFT + code:64", "ALT + SHIFT + code:50", "ALT + SHIFT + code:62", "ALT + SHIFT + code:64" }) do
+  hl.bind(keys, arm_layout_switch, { non_consuming = true, transparent = true })
+end
+for _, key in ipairs({ "code:50", "code:62", "code:64" }) do
+  hl.bind(key, switch_layout, { release = true, ignore_mods = true, non_consuming = true, transparent = true })
+end

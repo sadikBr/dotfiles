@@ -20,9 +20,11 @@ function period(nowMinutes, lightAt, darkAt) {
 
 function pad(n) { return (n < 10 ? "0" : "") + n }
 
-// Names the stretch of time `date` falls in, e.g. "dark@2026-11-29T19:00": the
-// period plus the moment it began. It changes exactly when a switch is due, so
-// the widget switches once per stretch and leaves a manual choice alone after.
+// Names the stretch of time `date` falls in, e.g. "dark@2026-11-29": the period
+// plus the day it began. It changes exactly when a switch is due, so the widget
+// switches once per stretch and leaves a manual choice alone after. The start
+// time itself is left out: sunrise moves a minute a day, and a night that began
+// yesterday must keep its name when today's sunset is worked out after midnight.
 function periodKey(date, lightAt, darkAt) {
   var now = date.getHours() * 60 + date.getMinutes()
   var current = period(now, lightAt, darkAt)
@@ -30,7 +32,6 @@ function periodKey(date, lightAt, darkAt) {
   var start = new Date(date.getFullYear(), date.getMonth(), date.getDate())
   if (now < began) start.setDate(start.getDate() - 1)   // it began yesterday
   return current + "@" + start.getFullYear() + "-" + pad(start.getMonth() + 1) + "-" + pad(start.getDate())
-    + "T" + pad(Math.floor(began / 60)) + ":" + pad(began % 60)
 }
 
 // Minutes from `date` until the next switch.
@@ -69,19 +70,91 @@ function isThemeName(value) {
 function parseConfig(text, defaults) {
   var config = {
     auto: defaults.auto, lightAt: defaults.lightAt, darkAt: defaults.darkAt,
-    light: defaults.light, dark: defaults.dark, nightlight: defaults.nightlight
+    light: defaults.light, dark: defaults.dark, nightlight: defaults.nightlight,
+    followSun: defaults.followSun, lightOffset: defaults.lightOffset, darkOffset: defaults.darkOffset
   }
   try {
     var data = JSON.parse(String(text || ""))
     if (!data || typeof data !== "object") return config
     if (typeof data.auto === "boolean") config.auto = data.auto
     if (typeof data.nightlight === "boolean") config.nightlight = data.nightlight
+    if (typeof data.followSun === "boolean") config.followSun = data.followSun
+    config.lightOffset = clampOffset(data.lightOffset, config.lightOffset)
+    config.darkOffset = clampOffset(data.darkOffset, config.darkOffset)
     config.lightAt = parseTime(data.lightAt, config.lightAt)
     config.darkAt = parseTime(data.darkAt, config.darkAt)
     if (isThemeName(data.light)) config.light = data.light
     if (isThemeName(data.dark)) config.dark = data.dark
   } catch (e) {}
   return config
+}
+
+// Minutes before (negative) or after sunrise or sunset, at most three hours.
+var MAX_OFFSET = 180
+function clampOffset(value, fallback) {
+  if (typeof value !== "number" || !isFinite(value)) return fallback
+  return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Math.round(value)))
+}
+
+// "" for none, else "+15min" / "-1h 30min".
+function formatOffset(minutes) {
+  if (!minutes) return ""
+  return (minutes > 0 ? "+" : "-") + formatWait(Math.abs(minutes))
+}
+
+// Sunrise and sunset on `date`'s day at a place, in minutes after midnight UTC
+// (NOAA's general solar position formulas, good to a minute or two). Null
+// where the sun doesn't rise or set that day.
+function sunTimesUtc(date, latitude, longitude) {
+  var start = Date.UTC(date.getFullYear(), 0, 0)
+  var dayOfYear = Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - start) / 86400000)
+  var g = 2 * Math.PI / 365 * (dayOfYear - 1)
+  var equationOfTime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+    - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g))
+  var declination = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g)
+    + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g)
+  var lat = latitude * Math.PI / 180
+  // 90.833 degrees: the horizon, plus refraction and the sun's radius.
+  var cosHourAngle = Math.cos(90.833 * Math.PI / 180) / (Math.cos(lat) * Math.cos(declination))
+    - Math.tan(lat) * Math.tan(declination)
+  if (cosHourAngle > 1 || cosHourAngle < -1) return null
+  var hourAngle = Math.acos(cosHourAngle) * 180 / Math.PI
+  return {
+    rise: 720 - 4 * (longitude + hourAngle) - equationOfTime,
+    set: 720 - 4 * (longitude - hourAngle) - equationOfTime
+  }
+}
+
+// The same in the clock time of this machine, as whole minutes of the day.
+function sunTimes(date, latitude, longitude) {
+  var utc = sunTimesUtc(date, latitude, longitude)
+  if (!utc) return null
+  var shift = -date.getTimezoneOffset()
+  return { rise: stepTime(Math.round(utc.rise), shift), set: stepTime(Math.round(utc.set), shift) }
+}
+
+// Where "here" is: the first city of the World Clock widget in shell.json that
+// carries coordinates. Null when there is none.
+function findLocation(shellJsonText) {
+  try {
+    var layout = JSON.parse(String(shellJsonText || "")).bar.layout
+    for (var section in layout) {
+      var entries = layout[section]
+      if (!Array.isArray(entries)) continue
+      for (var i = 0; i < entries.length; i++) {
+        var entry = entries[i]
+        if (!entry || !/(^|\.)elsewhen$/.test(String(entry.id || "")) || !Array.isArray(entry.cities)) continue
+        for (var c = 0; c < entry.cities.length; c++) {
+          var city = entry.cities[c]
+          var lat = city ? Number(city.lat) : NaN, lon = city ? Number(city.lon) : NaN
+          if (city && city.lat !== undefined && city.lon !== undefined && isFinite(lat) && isFinite(lon)
+              && Math.abs(lat) <= 90 && Math.abs(lon) <= 180)
+            return { name: String(city.name || "").slice(0, 60), lat: lat, lon: lon }
+        }
+      }
+    }
+  } catch (e) {}
+  return null
 }
 
 // A time of day moved by `delta` minutes, wrapping around midnight.
@@ -131,6 +204,8 @@ if (typeof module !== "undefined") {
     minutesToNextSwitch: minutesToNextSwitch, formatTime: formatTime,
     formatWait: formatWait, parseState: parseState, parseConfig: parseConfig,
     isThemeName: isThemeName, stepTime: stepTime, parseThemes: parseThemes,
-    themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel
+    themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel,
+    clampOffset: clampOffset, formatOffset: formatOffset, sunTimesUtc: sunTimesUtc,
+    sunTimes: sunTimes, findLocation: findLocation, MAX_OFFSET: MAX_OFFSET
   }
 }

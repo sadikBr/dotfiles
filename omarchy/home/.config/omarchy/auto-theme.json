@@ -4,5 +4,8 @@
   "darkAt": "19:00",
   "light": "azure",
   "dark": "azure-dark",
-  "nightlight": false
+  "nightlight": true,
+  "followSun": true,
+  "lightOffset": 0,
+  "darkOffset": 0
 }

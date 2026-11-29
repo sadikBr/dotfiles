@@ -39,7 +39,7 @@ copied into `home/` once by hand.
 | `bindings.lua` | Super+Shift+S screenshot (was Google Maps), Super+Shift+R screen recording, Super+V omacast clipboard history (was universal paste), Super+B browser and Super+Shift+B private browser window (replacing Super+Shift+Alt+B), Super+Shift+K on-screen keyboard, Super+Ctrl+Left/Right previous/next workspace (was grouped-window focus), tablet-mode switches start/stop `osk-auto` |
 | `omacast.lua` | Super+Space opens omacast (was the Omarchy menu), plus its submap and blur rule |
 | `hyprland.lua` | Loads `windows.lua` and `omacast.lua` |
-| `input.lua` | English + Arabic layouts switched with Alt+Shift; natural touchpad scrolling |
+| `input.lua` | English + Arabic layouts switched with Alt+Shift (done with Hyprland bindings, since the XKB option for it breaks every Super+Shift+Alt shortcut); natural touchpad scrolling |
 | `looknfeel.lua` | Scrolling layout as the default for every workspace |
 | `windows.lua` | Gaps, border, scrolling column width, dimming of unfocused windows. Rewritten by the Windows tab of the Display panel |
 
@@ -58,7 +58,9 @@ copied into `home/` once by hand.
   label and an on-screen popup when the layout switches.
 - `plugins/bsadik.auto-theme`: bar widget that switches to a light theme in
   the morning and a dark one in the evening. Left click opens its panel:
-  switch by hand, turn the schedule on or off, set when day and night start,
+  switch by hand, turn the schedule on or off, set when day and night start
+  (fixed times, or sunrise and sunset for the first World Clock city, with an
+  offset),
   pick the theme for each, and control the night light (on its own, or tied
   to the dark theme). Right click on the icon switches theme by hand; that
   choice holds until the next scheduled switch. Settings are saved to

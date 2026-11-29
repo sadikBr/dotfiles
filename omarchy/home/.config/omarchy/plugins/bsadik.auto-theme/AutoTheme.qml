@@ -20,6 +20,10 @@ import "Model.js" as Model
 // Everything set in the panel is saved to ~/.config/omarchy/auto-theme.json.
 // The `light`, `dark`, `lightAt` and `darkAt` keys on this widget's entry in
 // shell.json are only the defaults used until that file exists.
+//
+// "Follow the sun" switches at sunrise and sunset, worked out for the first
+// city of the World Clock widget; the two time steppers then set how long
+// before or after.
 Panel {
   id: root
   moduleName: "bsadik.auto-theme"
@@ -35,6 +39,11 @@ Panel {
   property string darkTheme: String(setting("dark", "azure-dark"))
   // Turn the night light on with the dark theme and off with the light one.
   property bool nightlightAuto: false
+  // Switch at sunrise and sunset instead of at the fixed times, each shifted
+  // by an offset in minutes (negative is earlier).
+  property bool followSun: false
+  property int lightOffset: 0
+  property int darkOffset: 0
   property bool configLoaded: false
 
   // ---- State ----
@@ -48,6 +57,14 @@ Panel {
   property bool stateLoaded: false
   property bool nightlight: false
   property var themes: []
+  // Home, from the first World Clock city that has coordinates; null if none.
+  property var location: null
+  // Today's sunrise and sunset there, as minutes of the day; null if unknown.
+  property var sun: null
+  readonly property bool sunActive: followSun && sun !== null
+  // The times in force: the sun's when following it, the fixed ones otherwise.
+  readonly property int dayStart: sunActive ? Model.stepTime(sun.rise, lightOffset) : lightAt
+  readonly property int nightStart: sunActive ? Model.stepTime(sun.set, darkOffset) : darkAt
 
   // Refreshed every tick so the countdown stays current.
   property string period: "light"
@@ -67,11 +84,11 @@ Panel {
 
   readonly property string statusLine: !auto
     ? "Schedule off"
-    : (period === "light" ? "Light until " + Model.formatTime(darkAt) : "Dark until " + Model.formatTime(lightAt))
+    : (period === "light" ? "Light until " + Model.formatTime(nightStart) : "Dark until " + Model.formatTime(dayStart))
       + " · " + Model.formatWait(minutesLeft)
 
   // ---- Keyboard cursor: one row at a time, top to bottom ----
-  readonly property var rows: ["now", "auto", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight"]
+  readonly property var rows: ["now", "auto", "sun", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight"]
   property int cursor: 0
   property bool cursorActive: false
 
@@ -92,8 +109,8 @@ Panel {
   // Left/right on a row.
   function adjust(row, direction) {
     if (row === "now") applyTheme(direction > 0 ? darkTheme : lightTheme)
-    else if (row === "lightAt") setLightAt(Model.stepTime(lightAt, direction * timeStep))
-    else if (row === "darkAt") setDarkAt(Model.stepTime(darkAt, direction * timeStep))
+    else if (row === "lightAt") stepStart("light", direction)
+    else if (row === "darkAt") stepStart("dark", direction)
     else if (row === "lightTheme") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
     else if (row === "darkTheme") chooseTheme("dark", Model.cycle(darkChoices, darkTheme, direction))
   }
@@ -104,6 +121,7 @@ Panel {
     var row = rows[cursor]
     if (row === "now") flipTheme()
     else if (row === "auto") setAuto(!auto)
+    else if (row === "sun") setFollowSun(!followSun)
     else if (row === "nightlightAuto") setNightlightAuto(!nightlightAuto)
     else if (row === "nightlight") setNightlight(!nightlight)
   }
@@ -135,7 +153,10 @@ Panel {
       darkAt: Model.formatTime(root.darkAt),
       light: root.lightTheme,
       dark: root.darkTheme,
-      nightlight: root.nightlightAuto
+      nightlight: root.nightlightAuto,
+      followSun: root.followSun,
+      lightOffset: root.lightOffset,
+      darkOffset: root.darkOffset
     }, null, 2) + "\n")
   }
 
@@ -153,12 +174,13 @@ Panel {
 
   function tick() {
     var now = new Date()
-    period = Model.period(now.getHours() * 60 + now.getMinutes(), lightAt, darkAt)
-    minutesLeft = Model.minutesToNextSwitch(now, lightAt, darkAt)
+    sun = location ? Model.sunTimes(now, location.lat, location.lon) : null
+    period = Model.period(now.getHours() * 60 + now.getMinutes(), dayStart, nightStart)
+    minutesLeft = Model.minutesToNextSwitch(now, dayStart, nightStart)
     if (!configLoaded || !stateLoaded || !themeLoaded || settle.running) return
     if (!auto || !isPrimary()) return
 
-    var key = Model.periodKey(now, lightAt, darkAt)
+    var key = Model.periodKey(now, dayStart, nightStart)
     if (key === handled) return
     handled = key
     saveState()
@@ -180,8 +202,27 @@ Panel {
     edited()
   }
 
-  function setLightAt(minutes) { lightAt = minutes; edited() }
-  function setDarkAt(minutes) { darkAt = minutes; edited() }
+  // Step when the day or the night starts: the fixed time, or the offset from
+  // sunrise or sunset when following the sun.
+  function stepStart(which, direction) {
+    var delta = direction * timeStep
+    if (sunActive) {
+      if (which === "light") lightOffset = Model.clampOffset(lightOffset + delta, lightOffset)
+      else darkOffset = Model.clampOffset(darkOffset + delta, darkOffset)
+    } else if (which === "light") {
+      lightAt = Model.stepTime(lightAt, delta)
+    } else {
+      darkAt = Model.stepTime(darkAt, delta)
+    }
+    edited()
+  }
+
+  function setFollowSun(value) {
+    // Nothing to follow without a place.
+    if (value && location === null) return
+    followSun = value
+    edited()
+  }
 
   // Picking a different theme for the half of the day that is showing now
   // switches to it once the choice settles.
@@ -253,7 +294,8 @@ Panel {
       if (settle.running) return
       var config = Model.parseConfig(text(), {
         auto: root.auto, lightAt: root.lightAt, darkAt: root.darkAt,
-        light: root.lightTheme, dark: root.darkTheme, nightlight: root.nightlightAuto
+        light: root.lightTheme, dark: root.darkTheme, nightlight: root.nightlightAuto,
+        followSun: root.followSun, lightOffset: root.lightOffset, darkOffset: root.darkOffset
       })
       root.auto = config.auto
       root.lightAt = config.lightAt
@@ -261,6 +303,9 @@ Panel {
       root.lightTheme = config.light
       root.darkTheme = config.dark
       root.nightlightAuto = config.nightlight
+      root.followSun = config.followSun
+      root.lightOffset = config.lightOffset
+      root.darkOffset = config.darkOffset
       root.configLoaded = true
       root.tick()
     }
@@ -302,6 +347,20 @@ Panel {
       root.themeLoaded = true
       root.tick()
     }
+  }
+
+  // The World Clock keeps its cities, with coordinates, on its entry in
+  // shell.json; the first of them is taken as home.
+  FileView {
+    path: root.home + "/.config/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      root.location = Model.findLocation(text())
+      root.tick()
+    }
+    onLoadFailed: root.location = null
   }
 
   // Installed themes with their mode. A user theme folder may hold only a few
@@ -360,7 +419,10 @@ Panel {
       return JSON.stringify({
         auto: root.auto, theme: root.currentTheme, period: root.period,
         light: root.lightTheme, dark: root.darkTheme,
-        lightAt: Model.formatTime(root.lightAt), darkAt: Model.formatTime(root.darkAt),
+        lightAt: Model.formatTime(root.dayStart), darkAt: Model.formatTime(root.nightStart),
+        followSun: root.followSun, location: root.location ? root.location.name : "",
+        sunrise: root.sun ? Model.formatTime(root.sun.rise) : "", sunset: root.sun ? Model.formatTime(root.sun.set) : "",
+        lightOffset: root.lightOffset, darkOffset: root.darkOffset,
         nightlightWithDark: root.nightlightAuto, nightlight: root.nightlight,
         handled: root.handled, minutesToNextSwitch: root.minutesLeft
       })
@@ -465,7 +527,7 @@ Panel {
         Toggle {
           width: parent.width
           label: "Follow the schedule"
-          description: "Switch theme at the times below"
+          description: "Switch theme by itself, day and night"
           checked: root.auto
           hasCursor: root.cursorOn("auto")
           foreground: root.bar.foreground
@@ -474,6 +536,26 @@ Panel {
           activeFocusOnTab: false
           onClicked: root.setAuto(!root.auto)
           onHovered: function(isHovered) { if (isHovered) root.pointAt("auto") }
+        }
+
+        Toggle {
+          width: parent.width
+          label: "Follow the sun"
+          description: root.location === null
+            ? "Add your city to the World Clock first"
+            : (root.sun === null
+              ? "No sunrise or sunset today in " + root.location.name
+              : "Sunrise " + Model.formatTime(root.sun.rise) + ", sunset " + Model.formatTime(root.sun.set)
+                + (root.location.name !== "" ? " in " + root.location.name : ""))
+          checked: root.followSun
+          opacity: root.location === null ? 0.55 : 1
+          hasCursor: root.cursorOn("sun")
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          titleSize: Style.font.body
+          activeFocusOnTab: false
+          onClicked: root.setFollowSun(!root.followSun)
+          onHovered: function(isHovered) { if (isHovered) root.pointAt("sun") }
         }
 
         // ---------- Day and night ----------
@@ -488,8 +570,8 @@ Panel {
           }
           Stepper {
             row: "lightAt"
-            label: "Starts at"
-            value: Model.formatTime(root.lightAt)
+            label: root.sunActive ? "Sunrise " + (Model.formatOffset(root.lightOffset) || "exactly") : "Starts at"
+            value: Model.formatTime(root.dayStart)
             faded: !root.auto
             onStepped: function(direction) { root.adjust("lightAt", direction) }
           }
@@ -512,8 +594,8 @@ Panel {
           }
           Stepper {
             row: "darkAt"
-            label: "Starts at"
-            value: Model.formatTime(root.darkAt)
+            label: root.sunActive ? "Sunset " + (Model.formatOffset(root.darkOffset) || "exactly") : "Starts at"
+            value: Model.formatTime(root.nightStart)
             faded: !root.auto
             onStepped: function(direction) { root.adjust("darkAt", direction) }
           }
