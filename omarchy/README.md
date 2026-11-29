@@ -100,7 +100,8 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   `tablet-rotate read` prints what the sensor reports.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
-- `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12.
+- `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from
+  `ttf-cascadia-code-nerd` in `packages.txt`).
 - `home/.config/zed/settings.json`: Zed settings as used on Omarchy (the theme
   and font follow Omarchy through omazed). The older standalone config stays in
   `../zed/`.

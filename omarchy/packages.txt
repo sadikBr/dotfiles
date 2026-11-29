@@ -6,6 +6,9 @@ zsh-autosuggestions
 zsh-completions
 zsh-syntax-highlighting
 
+# Fonts (CaskaydiaCove Nerd Font, used by foot)
+ttf-cascadia-code-nerd
+
 # Editors and apps
 zed
 omazed
