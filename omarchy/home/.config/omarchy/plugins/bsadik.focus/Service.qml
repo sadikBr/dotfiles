@@ -1,0 +1,652 @@
+import QtQuick
+import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import qs.Ui
+import qs.Commons
+import qs.Commons as Commons
+import "Model.js" as Model
+
+// Owns every piece of state for the Focus plugin — todos, countdown timers,
+// the stopwatch and the pomodoro cycle — so it keeps running when no panel is
+// open and stays identical across the per-monitor bars. Times are stored as
+// absolute wall-clock deadlines, so a shell restart resumes exactly where it
+// left off. During a break it covers every monitor with an overlay.
+Item {
+  id: root
+
+  property var shell: null
+
+  readonly property string statePath: Quickshell.env("HOME") + "/.local/state/omarchy-focus.json"
+  readonly property string soundDir: "/usr/share/sounds/freedesktop/stereo/"
+
+  property bool loaded: false
+  property double now: Date.now()
+
+  property var settings: Model.normalizeSettings({})
+  property var todos: []
+  property var timers: []
+  property var stopwatch: Model.normalizeStopwatch({})
+  property var pomo: Model.normalizePomodoro({})
+
+  // Set by an open panel showing the stopwatch so hundredths tick smoothly.
+  property int fastTickRequests: 0
+
+  // ---------------------------------------------------------------- derived
+
+  readonly property bool breakActive: pomo.active && pomo.running && pomo.phase !== "work"
+  readonly property double pomoRemainingMs: !pomo.active ? phaseLength("work")
+    : (pomo.running ? Math.max(0, pomo.endAt - now) : pomo.remainingMs)
+  readonly property real pomoProgress: pomo.active && pomo.phaseMs > 0
+    ? Math.min(1, Math.max(0, 1 - pomoRemainingMs / pomo.phaseMs)) : 0
+  readonly property double stopwatchMs: stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, now - stopwatch.startedAt) : 0)
+  readonly property int openTodoCount: {
+    var n = 0
+    for (var i = 0; i < todos.length; i++) if (!todos[i].done) n++
+    return n
+  }
+  readonly property bool anyRinging: {
+    for (var i = 0; i < timers.length; i++) if (timers[i].ringing) return true
+    return false
+  }
+  readonly property var nextTimer: {
+    var best = null
+    for (var i = 0; i < timers.length; i++) {
+      var t = timers[i]
+      if (t.running && (!best || t.endAt < best.endAt)) best = t
+    }
+    return best
+  }
+  readonly property bool needsTick: (pomo.active && pomo.running) || stopwatch.running || nextTimer !== null
+
+  function timerRemaining(t) {
+    return t.running ? Math.max(0, t.endAt - now) : t.remainingMs
+  }
+
+  function phaseLength(phase) {
+    var minutes = phase === "short" ? settings.shortBreakMinutes
+      : phase === "long" ? settings.longBreakMinutes : settings.workMinutes
+    return minutes * 60000
+  }
+
+  // ------------------------------------------------------------- persistence
+
+  function commit() {
+    // Reassign so bindings that read nested fields notice the change.
+    pomo = Object.assign({}, pomo)
+    if (loaded) saveTimer.restart()
+  }
+
+  function save() {
+    stateFile.setText(JSON.stringify({
+      version: 1,
+      settings: settings,
+      todos: todos,
+      timers: timers,
+      stopwatch: stopwatch,
+      pomodoro: pomo
+    }, null, 2))
+  }
+
+  function load(raw) {
+    var data = {}
+    try { data = raw ? JSON.parse(raw) : {} } catch (e) { data = {} }
+    if (!data || typeof data !== "object") data = {}
+    settings = Model.normalizeSettings(data.settings)
+    todos = Model.normalizeTodos(data.todos)
+    timers = Model.normalizeTimers(data.timers)
+    stopwatch = Model.normalizeStopwatch(data.stopwatch)
+    pomo = Model.normalizePomodoro(data.pomodoro)
+    loaded = true
+    tick()
+  }
+
+  FileView {
+    id: stateFile
+    path: root.statePath
+    blockLoading: true
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.load(text())
+    onLoadFailed: root.load("")
+  }
+
+  Timer {
+    id: saveTimer
+    interval: 400
+    onTriggered: root.save()
+  }
+
+  // Save on shutdown/reload so a running stopwatch or timer is never lost.
+  Component.onDestruction: if (loaded) save()
+
+  // -------------------------------------------------------------------- tick
+
+  Timer {
+    id: ticker
+    interval: root.fastTickRequests > 0 && root.stopwatch.running ? 40 : 250
+    repeat: true
+    running: root.loaded && root.needsTick
+    triggeredOnStart: true
+    onTriggered: root.tick()
+  }
+
+  // Keeps the day counter honest and catches state left over from before a
+  // restart even while nothing is ticking.
+  Timer {
+    interval: 60000
+    repeat: true
+    running: root.loaded
+    onTriggered: root.tick()
+  }
+
+  function tick() {
+    now = Date.now()
+    if (!loaded) return
+
+    var day = Model.today()
+    if (pomo.day !== day) {
+      pomo.day = day
+      pomo.completedToday = 0
+      commit()
+    }
+
+    tickTimers()
+    tickPomodoro()
+  }
+
+  function tickTimers() {
+    var changed = false
+    var finished = []
+    var next = timers.map(function(t) {
+      if (t.running && t.endAt <= now) {
+        changed = true
+        finished.push(t)
+        return Object.assign({}, t, { running: false, remainingMs: 0, ringing: true })
+      }
+      return t
+    })
+    if (!changed) return
+    timers = next
+    commit()
+    for (var i = 0; i < finished.length; i++) {
+      var label = finished[i].label || Model.minutesLabel(Math.round(finished[i].durationMs / 60000)) + " timer"
+      notify("Timer finished", label, "critical")
+    }
+    playSound("alarm-clock-elapsed.oga")
+  }
+
+  function tickPomodoro() {
+    if (!pomo.active || !pomo.running) return
+    var remaining = pomo.endAt - now
+
+    if (pomo.phase === "work" && !pomo.warned && settings.warnBeforeBreak
+        && pomo.phaseMs > 60000 && remaining <= 30000 && remaining > 0) {
+      pomo.warned = true
+      commit()
+      notify("Break in 30 seconds", "Wrap up what you're doing.", "normal")
+    }
+
+    if (remaining > 0) return
+
+    // More than two minutes late means the machine was asleep or the shell
+    // was down. Don't ambush the user with a break for time they weren't here.
+    if (-remaining > 120000) {
+      if (pomo.phase === "long") pomo.session = 0
+      startWork(true)
+      return
+    }
+    finishPhase()
+  }
+
+  // --------------------------------------------------------------- pomodoro
+
+  function startWork(running) {
+    var length = phaseLength("work")
+    pomo.active = true
+    pomo.phase = "work"
+    pomo.phaseMs = length
+    pomo.warned = false
+    pomo.running = running
+    pomo.endAt = now + length
+    pomo.remainingMs = length
+    commit()
+  }
+
+  function startBreak(kind) {
+    var length = phaseLength(kind)
+    pomo.active = true
+    pomo.phase = kind
+    pomo.phaseMs = length
+    pomo.running = true
+    pomo.endAt = now + length
+    pomo.remainingMs = length
+    pomo.pendingBreak = ""
+    commit()
+    playSound("bell.oga")
+  }
+
+  function nextBreakKind() {
+    return (pomo.session + 1) % settings.sessionsBeforeLong === 0 ? "long" : "short"
+  }
+
+  function finishPhase() {
+    if (pomo.phase === "work") {
+      // A postponed break comes back as the same kind, without counting the
+      // extra minutes as another focus session.
+      if (pomo.pendingBreak) {
+        startBreak(pomo.pendingBreak)
+        return
+      }
+      var kind = nextBreakKind()
+      pomo.session = pomo.session + 1
+      pomo.completedToday = pomo.completedToday + 1
+      startBreak(kind)
+      return
+    }
+
+    if (pomo.phase === "long") pomo.session = 0
+    var auto = settings.autoStartWork
+    startWork(auto)
+    playSound("complete.oga")
+    if (!auto) notify("Break is over", "Start the next focus session when you're ready.", "normal")
+  }
+
+  function pomodoroStart() {
+    now = Date.now()
+    if (!pomo.active) { startWork(true); return }
+    if (pomo.running) return
+    pomo.running = true
+    pomo.endAt = now + pomo.remainingMs
+    commit()
+  }
+
+  function pomodoroPause() {
+    now = Date.now()
+    if (!pomo.active || !pomo.running || pomo.phase !== "work") return
+    pomo.remainingMs = Math.max(0, pomo.endAt - now)
+    pomo.running = false
+    commit()
+  }
+
+  function pomodoroToggle() {
+    if (pomo.active && pomo.running) pomodoroPause()
+    else pomodoroStart()
+  }
+
+  function pomodoroStop() {
+    pomo.active = false
+    pomo.running = false
+    pomo.phase = "work"
+    pomo.session = 0
+    pomo.pendingBreak = ""
+    pomo.warned = false
+    commit()
+  }
+
+  // Jump straight to the end of the current phase.
+  function pomodoroSkip() {
+    now = Date.now()
+    if (!pomo.active) return
+    if (pomo.phase !== "work" && !settings.allowSkip) return
+    finishPhase()
+  }
+
+  function breakNow() {
+    now = Date.now()
+    if (breakActive) return
+    var kind = nextBreakKind()
+    pomo.session = pomo.session + 1
+    startBreak(kind)
+  }
+
+  function postponeBreak() {
+    now = Date.now()
+    if (!breakActive || !settings.allowPostpone) return
+    var kind = pomo.phase
+    var length = settings.postponeMinutes * 60000
+    pomo.phase = "work"
+    pomo.pendingBreak = kind
+    pomo.phaseMs = length
+    pomo.endAt = now + length
+    pomo.remainingMs = length
+    pomo.warned = true
+    commit()
+  }
+
+  function setSetting(key, value) {
+    var next = Object.assign({}, settings)
+    next[key] = value
+    settings = Model.normalizeSettings(next)
+    // A paused, untouched focus session picks up a new length right away.
+    if (pomo.active && !pomo.running && pomo.phase === "work" && pomo.remainingMs === pomo.phaseMs) {
+      pomo.phaseMs = phaseLength("work")
+      pomo.remainingMs = pomo.phaseMs
+    }
+    commit()
+  }
+
+  // ----------------------------------------------------------------- timers
+
+  function addTimer(minutes, label) {
+    if (timers.length >= Model.MAX_TIMERS) return
+    var duration = Model.clampInt(minutes, 1, 1440, 5) * 60000
+    now = Date.now()
+    timers = timers.concat([{
+      id: Model.newId(),
+      label: Model.cleanText(label, Model.MAX_LABEL_LENGTH),
+      durationMs: duration,
+      running: true,
+      endAt: now + duration,
+      remainingMs: duration,
+      ringing: false
+    }])
+    commit()
+  }
+
+  function updateTimer(id, change) {
+    timers = timers.map(function(t) { return t.id === id ? Object.assign({}, t, change(t)) : t })
+    commit()
+  }
+
+  function toggleTimer(id) {
+    now = Date.now()
+    updateTimer(id, function(t) {
+      if (t.ringing || (!t.running && t.remainingMs <= 0))
+        return { running: true, ringing: false, endAt: now + t.durationMs, remainingMs: t.durationMs }
+      if (t.running) return { running: false, remainingMs: Math.max(0, t.endAt - now) }
+      return { running: true, endAt: now + t.remainingMs }
+    })
+  }
+
+  function resetTimer(id) {
+    updateTimer(id, function(t) { return { running: false, ringing: false, remainingMs: t.durationMs } })
+  }
+
+  function removeTimer(id) {
+    timers = timers.filter(function(t) { return t.id !== id })
+    commit()
+  }
+
+  // -------------------------------------------------------------- stopwatch
+
+  function stopwatchToggle() {
+    now = Date.now()
+    var s = Object.assign({}, stopwatch)
+    if (s.running) {
+      s.accumulatedMs += Math.max(0, now - s.startedAt)
+      s.running = false
+    } else {
+      s.startedAt = now
+      s.running = true
+    }
+    stopwatch = s
+    commit()
+  }
+
+  function stopwatchLap() {
+    if (!stopwatch.running || stopwatch.laps.length >= Model.MAX_LAPS) return
+    now = Date.now()
+    var s = Object.assign({}, stopwatch)
+    s.laps = s.laps.concat([stopwatchMs])
+    stopwatch = s
+    commit()
+  }
+
+  function stopwatchReset() {
+    stopwatch = Model.normalizeStopwatch({})
+    commit()
+  }
+
+  // ------------------------------------------------------------------ todos
+
+  function addTodo(text) {
+    var clean = Model.cleanText(text, Model.MAX_TODO_LENGTH)
+    if (clean === "" || todos.length >= Model.MAX_TODOS) return false
+    todos = [{ id: Model.newId(), text: clean, done: false }].concat(todos)
+    commit()
+    return true
+  }
+
+  function toggleTodo(id) {
+    todos = todos.map(function(t) { return t.id === id ? Object.assign({}, t, { done: !t.done }) : t })
+    commit()
+  }
+
+  function removeTodo(id) {
+    todos = todos.filter(function(t) { return t.id !== id })
+    commit()
+  }
+
+  function clearDoneTodos() {
+    todos = todos.filter(function(t) { return !t.done })
+    commit()
+  }
+
+  // ------------------------------------------------------------- side effects
+
+  function notify(title, body, urgency) {
+    Quickshell.execDetached(["notify-send", "-a", "Focus", "-u", urgency || "normal",
+      "-i", "alarm-symbolic", String(title), String(body || "")])
+  }
+
+  function playSound(file) {
+    if (!settings.sounds) return
+    Quickshell.execDetached(["pw-play", soundDir + file])
+  }
+
+  // -------------------------------------------------------------------- IPC
+  //   omarchy-shell bsadik.focus start|pause|toggle|stop|skip|breakNow|endBreak|status
+  //   omarchy-shell bsadik.focus addTodo "Buy milk"
+  //   omarchy-shell bsadik.focus addTimer 10 "Tea"
+
+  ShellIpc {
+    target: "bsadik.focus"
+
+    function start(): void { root.pomodoroStart() }
+    function pause(): void { root.pomodoroPause() }
+    function toggle(): void { root.pomodoroToggle() }
+    function stop(): void { root.pomodoroStop() }
+    function skip(): void { root.pomodoroSkip() }
+    function breakNow(): void { root.breakNow() }
+    function addTodo(text: string): void { root.addTodo(text) }
+    function addTimer(minutes: int, label: string): void { root.addTimer(minutes, label) }
+    function stopwatch(): void { root.stopwatchToggle() }
+    // Ends a break even in strict mode: the escape hatch from a TTY.
+    function endBreak(): void { if (root.breakActive) root.finishPhase() }
+    function status(): string {
+      return JSON.stringify({
+        active: root.pomo.active, running: root.pomo.running, phase: root.pomo.phase,
+        remaining: Model.clock(root.pomoRemainingMs, true), session: root.pomo.session,
+        completedToday: root.pomo.completedToday, openTodos: root.openTodoCount
+      })
+    }
+  }
+
+  // ---------------------------------------------------------- break overlay
+
+  readonly property var breakTips: [
+    "Stand up and stretch your back and shoulders.",
+    "Look at something far away to rest your eyes.",
+    "Drink a glass of water.",
+    "Take a few slow, deep breaths.",
+    "Walk around for a minute.",
+    "Roll your neck and loosen your wrists."
+  ]
+  property int tipIndex: 0
+  onBreakActiveChanged: if (breakActive) tipIndex = Math.floor(Math.random() * breakTips.length)
+
+  Variants {
+    model: Quickshell.screens
+
+    PanelWindow {
+      id: overlay
+      required property var modelData
+      screen: modelData
+
+      visible: root.breakActive
+      color: "transparent"
+      anchors { top: true; left: true; bottom: true; right: true }
+      exclusionMode: ExclusionMode.Ignore
+      WlrLayershell.namespace: "omarchy-focus-break"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+      readonly property color fg: Commons.Color.lock.text
+      readonly property color accent: Commons.Color.accent
+      readonly property bool longBreak: root.pomo.phase === "long"
+
+      Rectangle {
+        id: scrim
+        anchors.fill: parent
+        color: Commons.Color.background
+        opacity: overlay.visible ? 1 : 0
+        focus: true
+
+        // Swallow every key and pointer event so nothing reaches the windows below.
+        Keys.onPressed: function(event) { event.accepted = true }
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
+
+        Behavior on opacity { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
+
+        // Soft accent wash behind the ring.
+        Rectangle {
+          width: ringBox.size * 1.35
+          height: width
+          radius: width / 2
+          x: (parent.width - width) / 2
+          y: card.y + ringBox.y + (ringBox.height - height) / 2
+          color: overlay.accent
+          opacity: 0.06
+        }
+
+        Column {
+          id: card
+          anchors.centerIn: parent
+          spacing: Style.space(28)
+          scale: scrim.opacity < 1 ? 0.97 : 1
+          Behavior on scale { NumberAnimation { duration: Style.duration(260); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
+
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
+            text: overlay.longBreak ? "LONG BREAK" : "TIME FOR A BREAK"
+            color: overlay.accent
+            font.family: Style.font.family
+            font.pixelSize: Style.font.title
+            font.bold: true
+            font.letterSpacing: 4
+          }
+
+          Item {
+            id: ringBox
+            readonly property real size: Math.min(overlay.width, overlay.height) * 0.42
+            width: size
+            height: size
+            anchors.horizontalCenter: parent.horizontalCenter
+
+            ProgressRing {
+              anchors.fill: parent
+              progress: root.pomoProgress
+              thickness: Math.max(6, ringBox.size * 0.025)
+              trackColor: Util.alpha(overlay.fg, 0.08)
+              barColor: overlay.accent
+            }
+
+            Column {
+              anchors.centerIn: parent
+              spacing: Style.space(6)
+
+              Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
+                text: "󰅶"
+                color: overlay.accent
+                font.family: Style.font.family
+                font.pixelSize: ringBox.size * 0.1
+              }
+
+              Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
+                text: Model.clock(root.pomoRemainingMs, true)
+                color: overlay.fg
+                font.family: Style.font.family
+                font.pixelSize: ringBox.size * 0.22
+                font.bold: true
+              }
+
+              Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
+                text: "of " + Model.minutesLabel(Math.round(root.pomo.phaseMs / 60000))
+                color: Util.alpha(overlay.fg, 0.5)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.subtitle
+              }
+            }
+          }
+
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
+            text: root.breakTips[root.tipIndex]
+            color: Util.alpha(overlay.fg, 0.8)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.heading
+          }
+
+          SessionDots {
+            anchors.horizontalCenter: parent.horizontalCenter
+            count: root.settings.sessionsBeforeLong
+            filled: overlay.longBreak ? root.settings.sessionsBeforeLong : root.pomo.session % root.settings.sessionsBeforeLong
+            color: overlay.accent
+            dotSize: Style.space(8)
+          }
+
+          Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Style.space(10)
+            visible: root.settings.allowPostpone || root.settings.allowSkip
+
+            Button {
+              visible: root.settings.allowPostpone
+              text: "Postpone " + root.settings.postponeMinutes + " min"
+              iconText: "󰃲"
+              bordered: true
+              foreground: overlay.fg
+              fontFamily: Style.font.family
+              horizontalPadding: Style.space(16)
+              verticalPadding: Style.space(9)
+              onClicked: root.postponeBreak()
+            }
+
+            Button {
+              visible: root.settings.allowSkip
+              text: "Skip break"
+              iconText: "󰒭"
+              bordered: true
+              foreground: overlay.fg
+              fontFamily: Style.font.family
+              horizontalPadding: Style.space(16)
+              verticalPadding: Style.space(9)
+              onClicked: root.pomodoroSkip()
+            }
+          }
+        }
+
+        Text {
+          anchors.bottom: parent.bottom
+          anchors.bottomMargin: Style.space(28)
+          anchors.horizontalCenter: parent.horizontalCenter
+          textFormat: Text.PlainText
+          text: root.pomo.completedToday === 1 ? "1 focus session today" : root.pomo.completedToday + " focus sessions today"
+          color: Util.alpha(overlay.fg, 0.35)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+        }
+      }
+    }
+  }
+}

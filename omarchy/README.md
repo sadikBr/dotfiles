@@ -67,6 +67,17 @@ copied into `home/` once by hand.
   `auto-theme.json` (also tracked here). From a terminal:
   `omarchy-shell bsadik.auto-theme toggle | flip | auto on|off | status`.
   Its logic has tests: `node Model.test.js`.
+- `plugins/bsadik.focus`: bar widget beside the clock with todos, countdown
+  timers, a stopwatch with laps, and a pomodoro. The bar shows a live
+  countdown; left click opens the panel, middle click starts or pauses the
+  pomodoro. Breaks cover every monitor with a full-screen countdown that blocks
+  the desktop (by default 15 min focus, 1 min break, 10 min long break every
+  4 sessions, all set under Schedule in the Focus tab). Turn off skip and
+  postpone to make breaks mandatory; `omarchy-shell bsadik.focus endBreak` is
+  the way out from a terminal. State lives in `~/.local/state/omarchy-focus.json`
+  (not tracked), so timers survive restarts. From a terminal:
+  `omarchy-shell bsadik.focus toggle | stop | skip | breakNow | status |
+  addTodo "…" | addTimer 10 "Tea"`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three

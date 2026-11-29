@@ -13,6 +13,9 @@
       "centerBegin": [
         {
           "id": "omarchy.indicators"
+        },
+        {
+          "id": "bsadik.focus"
         }
       ],
       "centerEnd": [

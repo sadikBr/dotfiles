@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.focus",
+  "name": "Focus",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Todos, countdown timers, a stopwatch and a configurable pomodoro with full-screen break overlays",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Focus",
+    "description": "Todos, timers, stopwatch and pomodoro breaks",
+    "category": "Productivity",
+    "allowMultiple": false
+  }
+}
