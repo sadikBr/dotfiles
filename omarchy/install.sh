@@ -39,6 +39,51 @@ copy_file() {
   cp -a "$source" "$target"
 }
 
+# Sakkal Majalla and Arabic Typesetting are Microsoft fonts with no Arch package,
+# and their license does not allow keeping them in this repo. Windows 11 ships
+# them in an optional Arabic font pack: a 1.7 MB .cab inside Microsoft's 6 GB
+# "Languages and Optional Features" ISO. Only that slice of the ISO is
+# downloaded, and the pack and each font are checked against known checksums.
+arabic_fonts_iso="https://software-static.download.prss.microsoft.com/dbazure/888969d5-f34g-4e03-ac9d-1f9786c66749/26100.1.240331-1435.ge_release_amd64fre_CLIENT_LOF_PACKAGES_OEM.iso"
+arabic_fonts_cab_range="2840422400-2842161478" # LanguagesAndOptionalFeatures/Microsoft-Windows-LanguageFeatures-Fonts-Arab-Package~31bf3856ad364e35~amd64~~.cab
+arabic_fonts_cab_sha256="204c65e91f4b84c0afa490ae48f89f1a1be33c199358fdd3384f2b9d999591ff"
+arabic_fonts=( # <path under ~/.local/share/fonts> <sha256>
+  "sakkal-majalla/majalla.ttf 5efde17f7a74655c34e29d8d88fba2caf261d1dcc7b828615653976b7c0ed0ba"
+  "sakkal-majalla/majallab.ttf df26828a562643bcb8e9b4d757d47e0213998db0f35e4cee08ec5ff5f87fd431"
+  "arabic-typesetting/arabtype.ttf 101ae78fa1d91abdc629391d6bc7d5ee3421e3bc8640a0b5f4e17b20936be8e9"
+)
+
+# install_arabic_fonts: install the fonts above that are missing. Runs in a
+# subshell and is called with ||, where set -e does not apply, so each step
+# exits on its own failure.
+install_arabic_fonts() (
+  fonts="$HOME/.local/share/fonts"
+  missing=()
+  for entry in "${arabic_fonts[@]}"; do
+    read -r file sum <<<"$entry"
+    [[ $(sha256sum "$fonts/$file" 2>/dev/null) == "$sum "* ]] || missing+=("$entry")
+  done
+  if ((${#missing[@]} == 0)); then
+    echo "Already installed"
+    exit 0
+  fi
+
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  # --max-filesize stops curl from fetching the whole ISO if the range is ignored
+  curl -fsSL --max-filesize 2000000 --range "$arabic_fonts_cab_range" -o "$tmp/fonts.cab" "$arabic_fonts_iso" || exit 1
+  [[ $(sha256sum "$tmp/fonts.cab") == "$arabic_fonts_cab_sha256 "* ]] || { echo "the font pack's checksum does not match" >&2; exit 1; }
+  for entry in "${missing[@]}"; do
+    read -r file sum <<<"$entry"
+    # stderr dropped: cabextract warns about padding at the end of this cab
+    cabextract -q -p -F "*/${file##*/}" "$tmp/fonts.cab" >"$tmp/font" 2>/dev/null
+    [[ $(sha256sum "$tmp/font") == "$sum "* ]] || { echo "${file##*/} is missing from the font pack or does not match" >&2; exit 1; }
+    install -Dm644 "$tmp/font" "$fonts/$file" || exit 1
+    echo "Installed $file"
+  done
+  fc-cache -f "$fonts" >/dev/null
+)
+
 if ((!files_only)); then
   say "Installing packages"
   mapfile -t packages < <(grep -vE '^\s*(#|$)' "$here/packages.txt")
@@ -61,6 +106,9 @@ if ((!files_only)); then
     omarchy plugin add https://github.com/typecraft-dev/oma-cast --yes
   fi
   "$HOME/.config/omarchy/plugins/typecraft.omacast/bin/omacast" install || true
+
+  say "Installing the Sakkal Majalla and Arabic Typesetting fonts"
+  install_arabic_fonts || echo "Could not install them; everything else carries on. Run ./install.sh again later." >&2
 fi
 
 say "Copying config files"

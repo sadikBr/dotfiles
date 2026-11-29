@@ -109,6 +109,19 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   time it starts. After installing a new extension, add its ID there. The older
   standalone config stays in `../zed/`.
 - `home/.config/mise/config.toml`: bun, java, python.
+- Fonts: the Microsoft core fonts (Arial, Times New Roman, Verdana, Georgia,
+  Courier New and the rest of `ttf-ms-fonts` in `packages-aur.txt`), plus
+  Sakkal Majalla (regular and bold) and Arabic Typesetting (regular only;
+  Microsoft never made a bold), which `install.sh` installs into
+  `~/.local/share/fonts/`. Those two have no Arch package and their license
+  rules out keeping them here, so `install.sh` downloads Windows 11's Arabic
+  font pack (1.7 MB) from Microsoft's Languages and Optional Features ISO
+  without fetching the rest of the 6 GB ISO, and checks every file against its
+  checksum. If the download fails, the rest of the install carries on.
+- `home/.config/fontconfig/conf.d/60-arabic-fonts.conf`: Omarchy forces Noto
+  Naskh Arabic onto all Arabic text, even in an app set to another font. This
+  keeps Sakkal Majalla or Arabic Typesetting when an app asks for one by name.
+  A new Arabic font needs its own block here.
 - `packages.txt`, `packages-aur.txt`: packages added on top of stock Omarchy.
 - `machine/hp-laptop/monitors.lua`: 1.25x scale for the HP laptop's display.
   Per-machine, so only applied with `--machine hp-laptop`.

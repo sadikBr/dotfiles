@@ -10,6 +10,9 @@ zsh-syntax-highlighting
 ttf-cascadia-code-nerd
 ttf-roboto-mono-nerd
 
+# Unpacks the Arabic font pack install.sh downloads from Microsoft
+cabextract
+
 # Editors and apps
 zed
 omazed
