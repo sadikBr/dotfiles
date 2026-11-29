@@ -91,6 +91,10 @@ if ((!files_only)); then
   mapfile -t aur_packages < <(grep -vE '^\s*(#|$)' "$here/packages-aur.txt")
   omarchy pkg aur add "${aur_packages[@]}"
 
+  say "Removing unwanted stock packages"
+  mapfile -t unwanted < <(grep -vE '^\s*(#|$)' "$here/packages-remove.txt")
+  omarchy pkg drop "${unwanted[@]}"
+
   if [[ ! -d $HOME/.oh-my-zsh ]]; then
     say "Installing oh-my-zsh"
     git clone --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "$HOME/.oh-my-zsh"

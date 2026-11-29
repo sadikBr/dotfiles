@@ -6,3 +6,6 @@ wvkbd
 # Microsoft core fonts: Arial, Times New Roman, Courier New, Verdana, Georgia,
 # Trebuchet, Comic Sans, Impact, Andale Mono, Webdings
 ttf-ms-fonts
+
+# Craft App Suite launcher (ArtCraft apps), prebuilt release from GitHub
+artcraft-launcher-bin

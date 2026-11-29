@@ -122,7 +122,10 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   Naskh Arabic onto all Arabic text, even in an app set to another font. This
   keeps Sakkal Majalla or Arabic Typesetting when an app asks for one by name.
   A new Arabic font needs its own block here.
-- `packages.txt`, `packages-aur.txt`: packages added on top of stock Omarchy.
+- `packages.txt`, `packages-aur.txt`: packages added on top of stock Omarchy,
+  including `artcraft-launcher-bin` (the Craft App Suite launcher).
+- `packages-remove.txt`: stock Omarchy packages that `install.sh` removes
+  (LibreOffice, replaced by the Craft App Suite).
 - `machine/hp-laptop/monitors.lua`: 1.25x scale for the HP laptop's display.
   Per-machine, so only applied with `--machine hp-laptop`.
 

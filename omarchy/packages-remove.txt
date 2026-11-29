@@ -1,0 +1,4 @@
+# Packages stock Omarchy installs that I don't want.
+
+# Replaced by the Craft App Suite (artcraft-launcher-bin in packages-aur.txt)
+libreoffice-fresh
