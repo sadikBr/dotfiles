@@ -52,3 +52,10 @@ o.rebind("SUPER + V", "omacast clipboard history", hl.dsp.global("omacast:clipbo
 -- reaches empty workspaces.
 o.rebind("SUPER + CTRL + LEFT", "Previous workspace", hl.dsp.focus({ workspace = "r-1" }))
 o.rebind("SUPER + CTRL + RIGHT", "Next workspace", hl.dsp.focus({ workspace = "r+1" }))
+
+-- Browser on Super+B, private window on Super+Shift+B (was: normal browser).
+-- The default private binding, Super+Shift+Alt+B, is dropped: Alt+Shift
+-- switches the keyboard layout, so that combo no longer gets through.
+o.bind("SUPER + B", "Browser", { omarchy = "browser" })
+o.rebind("SUPER + SHIFT + B", "Browser (private)", { omarchy = "browser --private" })
+hl.unbind("SUPER + SHIFT + ALT + B")
