@@ -51,21 +51,86 @@ function formatWait(minutes) {
   return rest === 0 ? hours + "h" : hours + "h " + rest + "min"
 }
 
-// {"auto": bool, "handled": key} from the state file; defaults when unreadable.
+// The key of the stretch already dealt with, from the state file.
 function parseState(text) {
-  var state = { auto: true, handled: "" }
   try {
     var data = JSON.parse(String(text || ""))
-    if (data && typeof data.auto === "boolean") state.auto = data.auto
-    if (data && typeof data.handled === "string") state.handled = data.handled.slice(0, 64)
+    if (data && typeof data.handled === "string") return data.handled.slice(0, 64)
   } catch (e) {}
-  return state
+  return ""
+}
+
+function isThemeName(value) {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)
+}
+
+// The saved configuration laid over `defaults`; anything missing or malformed
+// keeps its default.
+function parseConfig(text, defaults) {
+  var config = {
+    auto: defaults.auto, lightAt: defaults.lightAt, darkAt: defaults.darkAt,
+    light: defaults.light, dark: defaults.dark, nightlight: defaults.nightlight
+  }
+  try {
+    var data = JSON.parse(String(text || ""))
+    if (!data || typeof data !== "object") return config
+    if (typeof data.auto === "boolean") config.auto = data.auto
+    if (typeof data.nightlight === "boolean") config.nightlight = data.nightlight
+    config.lightAt = parseTime(data.lightAt, config.lightAt)
+    config.darkAt = parseTime(data.darkAt, config.darkAt)
+    if (isThemeName(data.light)) config.light = data.light
+    if (isThemeName(data.dark)) config.dark = data.dark
+  } catch (e) {}
+  return config
+}
+
+// A time of day moved by `delta` minutes, wrapping around midnight.
+function stepTime(minutes, delta) {
+  return (((minutes + delta) % 1440) + 1440) % 1440
+}
+
+// "slug<TAB>mode" lines -> [{ name, mode }], sorted by name.
+function parseThemes(text) {
+  var seen = {}, themes = []
+  String(text || "").split("\n").forEach(function(line) {
+    var parts = line.split("\t")
+    if (!isThemeName(parts[0]) || seen[parts[0]]) return
+    seen[parts[0]] = true
+    themes.push({ name: parts[0], mode: parts[1] === "light" ? "light" : "dark" })
+  })
+  themes.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0) })
+  return themes
+}
+
+// Names of the themes of one mode, always including `current` so a choice
+// that is not in the list (a theme of the other mode, or one since removed)
+// still shows and can be stepped away from.
+function themeChoices(themes, mode, current) {
+  var names = themes.filter(function(t) { return t.mode === mode }).map(function(t) { return t.name })
+  if (current && names.indexOf(current) === -1) names.unshift(current)
+  return names
+}
+
+// The entry `direction` steps from `current`, wrapping at the ends.
+function cycle(list, current, direction) {
+  if (!list.length) return current
+  var index = list.indexOf(current)
+  if (index === -1) return list[0]
+  return list[(index + direction + list.length) % list.length]
+}
+
+// "azure-dark" -> "Azure Dark"
+function themeLabel(name) {
+  return String(name || "").split(/[-_]+/).filter(function(w) { return w !== "" })
+    .map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1) }).join(" ")
 }
 
 if (typeof module !== "undefined") {
   module.exports = {
     parseTime: parseTime, period: period, periodKey: periodKey,
     minutesToNextSwitch: minutesToNextSwitch, formatTime: formatTime,
-    formatWait: formatWait, parseState: parseState
+    formatWait: formatWait, parseState: parseState, parseConfig: parseConfig,
+    isThemeName: isThemeName, stepTime: stepTime, parseThemes: parseThemes,
+    themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel
   }
 }

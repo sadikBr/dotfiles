@@ -2,51 +2,113 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// Light theme by day, dark theme by night.
+// Light theme by day, dark theme by night, with a panel to set it all up.
 //
-// Settings, on this widget's entry in ~/.config/omarchy/shell.json:
-//   light    theme for the day     (default "azure")
-//   dark     theme for the night   (default "azure-dark")
-//   lightAt  when the day starts   (default "07:00")
-//   darkAt   when the night starts (default "19:00")
+// Bar icon: left click opens the panel, right click switches theme by hand,
+// middle click turns the schedule off or on. In the panel, arrow keys (or
+// h/j/k/l) move and adjust, Enter or Space activates, Esc closes.
 //
-// Left click switches to the other theme by hand; that choice stands until the
-// next scheduled switch. Right click turns the schedule off or on.
+//   omarchy-shell bsadik.auto-theme toggle | open | close   the panel
+//   omarchy-shell bsadik.auto-theme flip                    switch theme by hand
+//   omarchy-shell bsadik.auto-theme auto on|off
+//   omarchy-shell bsadik.auto-theme status
 //
-//   omarchy-shell bsadik.auto-theme toggle | auto on|off | status
-BarWidget {
+// Everything set in the panel is saved to ~/.config/omarchy/auto-theme.json.
+// The `light`, `dark`, `lightAt` and `darkAt` keys on this widget's entry in
+// shell.json are only the defaults used until that file exists.
+Panel {
   id: root
   moduleName: "bsadik.auto-theme"
+  ipcTarget: "bsadik.auto-theme"
+  // Off so this file can own the one IPC handler the target allows.
+  manageIpc: false
 
-  readonly property string lightTheme: String(setting("light", "azure"))
-  readonly property string darkTheme: String(setting("dark", "azure-dark"))
-  readonly property int lightAt: Model.parseTime(setting("lightAt", "07:00"), 7 * 60)
-  readonly property int darkAt: Model.parseTime(setting("darkAt", "19:00"), 19 * 60)
+  // ---- Configuration (auto-theme.json) ----
+  property bool auto: true
+  property int lightAt: Model.parseTime(setting("lightAt", "07:00"), 7 * 60)
+  property int darkAt: Model.parseTime(setting("darkAt", "19:00"), 19 * 60)
+  property string lightTheme: String(setting("light", "azure"))
+  property string darkTheme: String(setting("dark", "azure-dark"))
+  // Turn the night light on with the dark theme and off with the light one.
+  property bool nightlightAuto: false
+  property bool configLoaded: false
 
-  // An edited schedule takes effect at once.
-  onLightAtChanged: tick()
-  onDarkAtChanged: tick()
-
+  // ---- State ----
   // The theme Omarchy has applied, as its folder name ("azure-dark").
   property string currentTheme: ""
   property bool themeLoaded: false
-
-  // Kept in a state file so it survives shell restarts and is shared by the
+  // The stretch of the schedule already acted on (see Model.periodKey). Kept
+  // in a file so a manual choice survives shell restarts and is shared by the
   // copies of this widget on other monitors.
-  property bool auto: true
   property string handled: ""
   property bool stateLoaded: false
-  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy"
-  readonly property string statePath: stateDir + "/auto-theme.json"
+  property bool nightlight: false
+  property var themes: []
 
-  // Re-evaluated every tick so the tooltip's countdown stays current.
+  // Refreshed every tick so the countdown stays current.
+  property string period: "light"
   property int minutesLeft: 0
+
+  readonly property string home: Quickshell.env("HOME")
+  readonly property string configPath: home + "/.config/omarchy/auto-theme.json"
+  readonly property string stateDir: home + "/.local/state/omarchy"
+  readonly property string statePath: stateDir + "/auto-theme.json"
 
   readonly property bool showsDark: currentTheme === darkTheme
   readonly property bool showsLight: currentTheme === lightTheme
+  readonly property var lightChoices: Model.themeChoices(themes, "light", lightTheme)
+  readonly property var darkChoices: Model.themeChoices(themes, "dark", darkTheme)
+  // Minutes each press of a time stepper moves it.
+  readonly property int timeStep: 15
+
+  readonly property string statusLine: !auto
+    ? "Schedule off"
+    : (period === "light" ? "Light until " + Model.formatTime(darkAt) : "Dark until " + Model.formatTime(lightAt))
+      + " · " + Model.formatWait(minutesLeft)
+
+  // ---- Keyboard cursor: one row at a time, top to bottom ----
+  readonly property var rows: ["now", "auto", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight"]
+  property int cursor: 0
+  property bool cursorActive: false
+
+  function cursorOn(row) { return cursorActive && rows[cursor] === row }
+  function pointAt(row) {
+    var index = rows.indexOf(row)
+    if (index === -1) return
+    cursor = index
+    cursorActive = true
+  }
+
+  function moveCursor(dx, dy) {
+    if (!cursorActive) { cursorActive = true; return }
+    if (dy !== 0) cursor = Math.max(0, Math.min(rows.length - 1, cursor + dy))
+    else if (dx !== 0) adjust(rows[cursor], dx)
+  }
+
+  // Left/right on a row.
+  function adjust(row, direction) {
+    if (row === "now") applyTheme(direction > 0 ? darkTheme : lightTheme)
+    else if (row === "lightAt") setLightAt(Model.stepTime(lightAt, direction * timeStep))
+    else if (row === "darkAt") setDarkAt(Model.stepTime(darkAt, direction * timeStep))
+    else if (row === "lightTheme") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
+    else if (row === "darkTheme") chooseTheme("dark", Model.cycle(darkChoices, darkTheme, direction))
+  }
+
+  // Enter/Space on a row.
+  function activate() {
+    if (!cursorActive) return
+    var row = rows[cursor]
+    if (row === "now") flipTheme()
+    else if (row === "auto") setAuto(!auto)
+    else if (row === "nightlightAuto") setNightlightAuto(!nightlightAuto)
+    else if (row === "nightlight") setNightlight(!nightlight)
+  }
+
+  // ---- Acting ----
 
   // One bar exists per monitor; only the first copy of the widget acts.
   function isPrimary() {
@@ -55,15 +117,34 @@ BarWidget {
     return copies.length === 0 || copies[0] === root
   }
 
-  function saveState() {
+  function writeFile(path, json) {
     if (!bar) return
-    var json = JSON.stringify({ auto: root.auto, handled: root.handled })
-    bar.run("mkdir -p " + Util.shellQuote(stateDir) + " && printf %s " + Util.shellQuote(json)
-      + " > " + Util.shellQuote(statePath))
+    var directory = path.substring(0, path.lastIndexOf("/"))
+    bar.run("mkdir -p " + Util.shellQuote(directory) + " && printf %s " + Util.shellQuote(json)
+      + " > " + Util.shellQuote(path))
   }
 
+  function saveState() {
+    writeFile(statePath, JSON.stringify({ handled: root.handled }))
+  }
+
+  function saveConfig() {
+    writeFile(configPath, JSON.stringify({
+      auto: root.auto,
+      lightAt: Model.formatTime(root.lightAt),
+      darkAt: Model.formatTime(root.darkAt),
+      light: root.lightTheme,
+      dark: root.darkTheme,
+      nightlight: root.nightlightAuto
+    }, null, 2) + "\n")
+  }
+
+  // Edits are saved, and the schedule re-read, a moment after the last one, so
+  // stepping a time across "now" doesn't switch theme on every press.
+  function edited() { settle.restart() }
+
   function applyTheme(name) {
-    if (!bar || !name || name === currentTheme) return
+    if (!bar || !Model.isThemeName(name) || name === currentTheme) return
     // Assume it lands, so a second tick before Omarchy reports back doesn't
     // start the switch again.
     currentTheme = name
@@ -72,19 +153,22 @@ BarWidget {
 
   function tick() {
     var now = new Date()
+    period = Model.period(now.getHours() * 60 + now.getMinutes(), lightAt, darkAt)
     minutesLeft = Model.minutesToNextSwitch(now, lightAt, darkAt)
-    if (!stateLoaded || !themeLoaded || !auto || !isPrimary()) return
+    if (!configLoaded || !stateLoaded || !themeLoaded || settle.running) return
+    if (!auto || !isPrimary()) return
 
     var key = Model.periodKey(now, lightAt, darkAt)
     if (key === handled) return
     handled = key
     saveState()
-    applyTheme(key.indexOf("light") === 0 ? lightTheme : darkTheme)
+    applyTheme(period === "dark" ? darkTheme : lightTheme)
+    if (nightlightAuto) setNightlight(period === "dark")
   }
 
   // Switch by hand. The current stretch is already marked handled, so the
   // schedule leaves this alone until its next switch.
-  function toggleTheme() {
+  function flipTheme() {
     applyTheme(showsLight ? darkTheme : lightTheme)
   }
 
@@ -93,45 +177,58 @@ BarWidget {
     auto = value
     // Turning it on applies the schedule straight away.
     if (value) handled = ""
-    saveState()
-    if (bar) bar.run("omarchy-osd -i " + Util.shellQuote("󰔎") + " -m "
-      + Util.shellQuote(value ? "Auto theme on" : "Auto theme off"))
+    edited()
+  }
+
+  function setLightAt(minutes) { lightAt = minutes; edited() }
+  function setDarkAt(minutes) { darkAt = minutes; edited() }
+
+  // Picking a different theme for the half of the day that is showing now
+  // switches to it once the choice settles.
+  property string pendingTheme: ""
+  function chooseTheme(mode, name) {
+    if (!Model.isThemeName(name)) return
+    var showing = mode === "light" ? showsLight : showsDark
+    if (mode === "light") lightTheme = name
+    else darkTheme = name
+    if (showing) {
+      currentTheme = name
+      pendingTheme = name
+    }
+    edited()
+  }
+
+  function setNightlightAuto(value) {
+    nightlightAuto = value
+    if (value) setNightlight(period === "dark")
+    edited()
+  }
+
+  function setNightlight(value) {
+    if (!bar) return
+    nightlight = value
+    bar.run("omarchy-shell nightlight " + (value ? "enable" : "disable"))
+    nightlightSettle.restart()
+  }
+
+  onOpenedChanged: {
+    if (!opened) return
+    cursorActive = false
+    cursor = 0
     tick()
+    nightlightProbe.running = true
+    themeProbe.running = true
   }
 
-  FileView {
-    id: stateFile
-    path: root.statePath
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: {
-      var state = Model.parseState(text())
-      root.auto = state.auto
-      root.handled = state.handled
-      root.stateLoaded = true
-      root.tick()
-    }
-    // No file yet: first run, with the schedule on.
-    onLoadFailed: {
-      root.stateLoaded = true
-      root.tick()
-    }
-  }
-
-  FileView {
-    id: themeFile
-    path: root.stateDir + "/current/theme.name"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    onLoaded: {
-      root.currentTheme = String(text() || "").trim()
-      root.themeLoaded = true
-      root.tick()
-    }
-    onLoadFailed: {
-      root.themeLoaded = true
+  Timer {
+    id: settle
+    interval: 700
+    onTriggered: {
+      root.saveConfig()
+      if (root.pendingTheme !== "") {
+        if (root.bar) root.bar.run("omarchy theme set " + Util.shellQuote(root.pendingTheme))
+        root.pendingTheme = ""
+      }
       root.tick()
     }
   }
@@ -146,18 +243,125 @@ BarWidget {
     onTriggered: root.tick()
   }
 
+  FileView {
+    path: root.configPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      // Mid-edit, what is on disk is older than what is on screen.
+      if (settle.running) return
+      var config = Model.parseConfig(text(), {
+        auto: root.auto, lightAt: root.lightAt, darkAt: root.darkAt,
+        light: root.lightTheme, dark: root.darkTheme, nightlight: root.nightlightAuto
+      })
+      root.auto = config.auto
+      root.lightAt = config.lightAt
+      root.darkAt = config.darkAt
+      root.lightTheme = config.light
+      root.darkTheme = config.dark
+      root.nightlightAuto = config.nightlight
+      root.configLoaded = true
+      root.tick()
+    }
+    // No file yet: first run, on the defaults.
+    onLoadFailed: {
+      root.configLoaded = true
+      root.tick()
+    }
+  }
+
+  FileView {
+    path: root.statePath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      root.handled = Model.parseState(text())
+      root.stateLoaded = true
+      root.tick()
+    }
+    onLoadFailed: {
+      root.stateLoaded = true
+      root.tick()
+    }
+  }
+
+  FileView {
+    path: root.stateDir + "/current/theme.name"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      // A switch this widget started is still landing; the file is behind.
+      if (root.pendingTheme === "") root.currentTheme = String(text() || "").trim()
+      root.themeLoaded = true
+      root.tick()
+    }
+    onLoadFailed: {
+      root.themeLoaded = true
+      root.tick()
+    }
+  }
+
+  // Installed themes with their mode. A user theme folder may hold only a few
+  // override files, so fall back to the stock theme of the same name.
+  Process {
+    id: themeProbe
+    running: true
+    command: ["bash", "-c",
+      "user=\"$HOME/.config/omarchy/themes\"; stock=\"${OMARCHY_PATH:-/usr/share/omarchy}/themes\"; "
+      + "for dir in \"$user\"/*/ \"$stock\"/*/; do [ -d \"$dir\" ] || continue; name=$(basename \"$dir\"); "
+      + "colors=\"$user/$name/colors.toml\"; [ -f \"$colors\" ] || colors=\"$stock/$name/colors.toml\"; "
+      + "mode=dark; grep -qsE '^mode *= *\"light\"' \"$colors\" && mode=light; "
+      + "printf '%s\\t%s\\n' \"$name\" \"$mode\"; done"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var found = Model.parseThemes(text)
+        if (found.length > 0) root.themes = found
+      }
+    }
+  }
+
+  Process {
+    id: nightlightProbe
+    running: true
+    command: ["omarchy-shell", "nightlight", "status"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          root.nightlight = JSON.parse(text || "{}").enabled === true
+        } catch (e) {}
+      }
+    }
+  }
+
+  // The night light takes a moment to report its new state.
+  Timer {
+    id: nightlightSettle
+    interval: 1500
+    onTriggered: nightlightProbe.running = true
+  }
+
   ShellIpc {
     target: "bsadik.auto-theme"
 
-    function toggle(): void { root.toggleTheme() }
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function toggle(): void { root.toggle() }
+    function flip(): void { root.flipTheme() }
     function auto(value: string): string {
       root.setAuto(value !== "off")
       return root.auto ? "on" : "off"
     }
     function status(): string {
       return JSON.stringify({
-        auto: root.auto, theme: root.currentTheme, light: root.lightTheme, dark: root.darkTheme,
+        auto: root.auto, theme: root.currentTheme, period: root.period,
+        light: root.lightTheme, dark: root.darkTheme,
         lightAt: Model.formatTime(root.lightAt), darkAt: Model.formatTime(root.darkAt),
+        nightlightWithDark: root.nightlightAuto, nightlight: root.nightlight,
         handled: root.handled, minutesToNextSwitch: root.minutesLeft
       })
     }
@@ -174,13 +378,272 @@ BarWidget {
     text: root.showsDark ? "󰖔" : (root.showsLight ? "󰖨" : "󰔎")
     slotSize: Style.bar.statusSlot
     dimmed: !root.auto
-    tooltipText: root.auto
-      ? "Auto theme: light at " + Model.formatTime(root.lightAt) + ", dark at " + Model.formatTime(root.darkAt)
-        + " (next switch in " + Model.formatWait(root.minutesLeft) + ")"
-      : "Auto theme is off. Right click to turn it on"
+    tooltipText: root.opened ? "" : "Auto theme: " + root.statusLine
     onPressed: function(mouseButton) {
-      if (mouseButton === Qt.RightButton) root.setAuto(!root.auto)
-      else root.toggleTheme()
+      if (mouseButton === Qt.RightButton) root.flipTheme()
+      else if (mouseButton === Qt.MiddleButton) root.setAuto(!root.auto)
+      else root.toggle()
+    }
+  }
+
+  KeyboardPanel {
+    id: panel
+    anchorItem: button
+    owner: root
+    bar: root.bar
+    open: root.opened
+    focusTarget: panel.loadedContent
+    contentWidth: panel.fittedContentWidth(Style.space(340))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(780))
+
+    content: PanelKeyCatcher {
+      implicitHeight: column.implicitHeight
+      anchors.fill: parent
+      onMoveRequested: function(dx, dy) { root.moveCursor(dx, dy) }
+      onActivateRequested: root.activate()
+      onCloseRequested: root.close()
+      onTabRequested: function(direction) { root.switchPanel(direction) }
+
+      Column {
+        id: column
+        // A pixel in from the edges: at fractional display scales the popup's
+        // clip otherwise shaves the left border off the first control in a row.
+        x: 1
+        width: parent.width - 2
+        spacing: Style.space(14)
+
+        PanelHero {
+          title: "Auto theme"
+          meta: root.statusLine
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          iconComponent: Text {
+            textFormat: Text.PlainText
+            text: root.showsDark ? "󰖔" : (root.showsLight ? "󰖨" : "󰔎")
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.display
+          }
+        }
+
+        // ---------- Now: switch by hand ----------
+        Row {
+          id: nowRow
+          width: parent.width
+          spacing: Style.spacing.xs
+          readonly property real cell: (width - spacing) / 2
+
+          Repeater {
+            model: [
+              { dark: false, label: "Light", icon: "󰖨" },
+              { dark: true, label: "Dark", icon: "󰖔" }
+            ]
+
+            Button {
+              required property var modelData
+
+              width: nowRow.cell
+              text: modelData.label
+              iconText: modelData.icon
+              fontSize: Style.font.caption
+              iconSize: Style.font.body
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              horizontalPadding: Style.spacing.sm
+              verticalPadding: Style.spacing.controlPaddingY
+              bordered: true
+              active: modelData.dark ? root.showsDark : root.showsLight
+              hasCursor: root.cursorOn("now") && active
+              onClicked: root.applyTheme(modelData.dark ? root.darkTheme : root.lightTheme)
+              onHovered: function(isHovered) { if (isHovered) root.pointAt("now") }
+            }
+          }
+        }
+
+        PanelSeparator { foreground: root.bar.foreground }
+
+        Toggle {
+          width: parent.width
+          label: "Follow the schedule"
+          description: "Switch theme at the times below"
+          checked: root.auto
+          hasCursor: root.cursorOn("auto")
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          titleSize: Style.font.body
+          activeFocusOnTab: false
+          onClicked: root.setAuto(!root.auto)
+          onHovered: function(isHovered) { if (isHovered) root.pointAt("auto") }
+        }
+
+        // ---------- Day and night ----------
+        Column {
+          width: parent.width
+          spacing: Style.space(6)
+
+          PanelSectionHeader {
+            text: "DAY"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+          Stepper {
+            row: "lightAt"
+            label: "Starts at"
+            value: Model.formatTime(root.lightAt)
+            faded: !root.auto
+            onStepped: function(direction) { root.adjust("lightAt", direction) }
+          }
+          Stepper {
+            row: "lightTheme"
+            label: "Theme"
+            value: Model.themeLabel(root.lightTheme)
+            onStepped: function(direction) { root.adjust("lightTheme", direction) }
+          }
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.space(6)
+
+          PanelSectionHeader {
+            text: "NIGHT"
+            foreground: root.bar.foreground
+            fontFamily: root.bar.fontFamily
+          }
+          Stepper {
+            row: "darkAt"
+            label: "Starts at"
+            value: Model.formatTime(root.darkAt)
+            faded: !root.auto
+            onStepped: function(direction) { root.adjust("darkAt", direction) }
+          }
+          Stepper {
+            row: "darkTheme"
+            label: "Theme"
+            value: Model.themeLabel(root.darkTheme)
+            onStepped: function(direction) { root.adjust("darkTheme", direction) }
+          }
+        }
+
+        PanelSeparator { foreground: root.bar.foreground }
+
+        // ---------- Night light ----------
+        Toggle {
+          width: parent.width
+          label: "Night light at night"
+          description: "Warm the screen with the dark theme"
+          checked: root.nightlightAuto
+          hasCursor: root.cursorOn("nightlightAuto")
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          titleSize: Style.font.body
+          activeFocusOnTab: false
+          onClicked: root.setNightlightAuto(!root.nightlightAuto)
+          onHovered: function(isHovered) { if (isHovered) root.pointAt("nightlightAuto") }
+        }
+
+        Toggle {
+          width: parent.width
+          label: "Night light"
+          description: root.nightlight ? "On now" : "Off now"
+          checked: root.nightlight
+          hasCursor: root.cursorOn("nightlight")
+          foreground: root.bar.foreground
+          fontFamily: root.bar.fontFamily
+          titleSize: Style.font.body
+          activeFocusOnTab: false
+          onClicked: root.setNightlight(!root.nightlight)
+          onHovered: function(isHovered) { if (isHovered) root.pointAt("nightlight") }
+        }
+      }
+    }
+  }
+
+  // A labeled value with a button either side to step it: a time, a theme.
+  component Stepper: CursorSurface {
+    id: stepper
+
+    required property string row
+    property string label: ""
+    property string value: ""
+    property bool faded: false
+
+    signal stepped(int direction)
+
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(previous.implicitHeight, valueText.implicitHeight) + Style.space(8)
+    hasCursor: root.cursorOn(row)
+    bordered: true
+    foreground: root.bar.foreground
+
+    HoverHandler {
+      onHoveredChanged: if (hovered) root.pointAt(stepper.row)
+    }
+
+    // The wheel steps it too.
+    WheelHandler {
+      property real travelled: 0
+      onWheel: function(event) {
+        travelled += event.angleDelta.y
+        if (Math.abs(travelled) < 120) return
+        stepper.stepped(travelled > 0 ? 1 : -1)
+        travelled = 0
+      }
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      text: stepper.label
+      color: root.bar.foreground
+      opacity: stepper.faded ? 0.55 : 1
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.body
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(12)
+      anchors.verticalCenter: parent.verticalCenter
+    }
+
+    Row {
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(4)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+
+      Button {
+        id: previous
+        iconText: "󰅁"
+        iconSize: Style.font.body
+        foreground: root.bar.foreground
+        fontFamily: root.bar.fontFamily
+        horizontalPadding: Style.spacing.sm
+        verticalPadding: Style.spacing.controlPaddingY
+        onClicked: stepper.stepped(-1)
+      }
+
+      Text {
+        id: valueText
+        textFormat: Text.PlainText
+        text: stepper.value
+        width: Style.space(132)
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
+        color: root.bar.foreground
+        opacity: stepper.faded ? 0.55 : 1
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
+        anchors.verticalCenter: parent.verticalCenter
+      }
+
+      Button {
+        iconText: "󰅂"
+        iconSize: Style.font.body
+        foreground: root.bar.foreground
+        fontFamily: root.bar.fontFamily
+        horizontalPadding: Style.spacing.sm
+        verticalPadding: Style.spacing.controlPaddingY
+        onClicked: stepper.stepped(1)
+      }
     }
   }
 }

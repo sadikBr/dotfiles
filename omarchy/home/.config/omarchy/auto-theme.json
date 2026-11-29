@@ -1,0 +1,8 @@
+{
+  "auto": true,
+  "lightAt": "07:00",
+  "darkAt": "19:00",
+  "light": "azure",
+  "dark": "azure-dark",
+  "nightlight": false
+}

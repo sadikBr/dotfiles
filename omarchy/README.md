@@ -56,13 +56,15 @@ copied into `home/` once by hand.
   instead of the Omarchy menu.
 - `plugins/bsadik.keyboard-layout`: clone of the layout indicator with a bold
   label and an on-screen popup when the layout switches.
-- `plugins/bsadik.auto-theme`: bar widget that switches to the light theme in
-  the morning and the dark one in the evening. Themes and times are set on
-  its entry in `shell.json` (`light`, `dark`, `lightAt`, `darkAt`; defaults
-  Azure / Azure Dark at 07:00 / 19:00). Left click switches by hand until the
-  next scheduled switch, right click turns the schedule off or on. Also
-  `omarchy-shell bsadik.auto-theme toggle | auto on|off | status`. Its
-  schedule logic has tests: `node Model.test.js`.
+- `plugins/bsadik.auto-theme`: bar widget that switches to a light theme in
+  the morning and a dark one in the evening. Left click opens its panel:
+  switch by hand, turn the schedule on or off, set when day and night start,
+  pick the theme for each, and control the night light (on its own, or tied
+  to the dark theme). Right click on the icon switches theme by hand; that
+  choice holds until the next scheduled switch. Settings are saved to
+  `auto-theme.json` (also tracked here). From a terminal:
+  `omarchy-shell bsadik.auto-theme toggle | flip | auto on|off | status`.
+  Its logic has tests: `node Model.test.js`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three

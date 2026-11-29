@@ -43,8 +43,37 @@ assert.strictEqual(M.formatWait(120), "2h")
 assert.strictEqual(M.formatWait(200), "3h 20min")
 assert.strictEqual(M.formatTime(425), "07:05")
 
-assert.deepStrictEqual(M.parseState(""), { auto: true, handled: "" })
-assert.deepStrictEqual(M.parseState("not json"), { auto: true, handled: "" })
-assert.deepStrictEqual(M.parseState('{"auto":false,"handled":"dark@x"}'), { auto: false, handled: "dark@x" })
-assert.deepStrictEqual(M.parseState('{"auto":"yes","handled":5}'), { auto: true, handled: "" })
+assert.strictEqual(M.parseState(""), "")
+assert.strictEqual(M.parseState("not json"), "")
+assert.strictEqual(M.parseState('{"handled":"dark@x"}'), "dark@x")
+assert.strictEqual(M.parseState('{"handled":5}'), "")
+
+const defaults = { auto: true, lightAt: 420, darkAt: 1140, light: "azure", dark: "azure-dark", nightlight: false }
+assert.deepStrictEqual(M.parseConfig("", defaults), defaults)
+assert.deepStrictEqual(M.parseConfig("[1]", defaults), defaults)
+assert.deepStrictEqual(
+  M.parseConfig('{"auto":false,"lightAt":"06:30","darkAt":"20:15","light":"white","dark":"nord","nightlight":true}', defaults),
+  { auto: false, lightAt: 390, darkAt: 1215, light: "white", dark: "nord", nightlight: true })
+// malformed values keep their defaults; a theme name can never carry shell syntax
+assert.deepStrictEqual(
+  M.parseConfig('{"auto":"no","lightAt":"99:00","light":"a; rm -rf ~","dark":"$(id)","nightlight":1}', defaults), defaults)
+assert.strictEqual(M.isThemeName("tokyo-night"), true)
+assert.strictEqual(M.isThemeName(""), false)
+assert.strictEqual(M.isThemeName("../x"), false)
+
+assert.strictEqual(M.stepTime(420, 15), 435)
+assert.strictEqual(M.stepTime(0, -15), 1425)
+assert.strictEqual(M.stepTime(1425, 15), 0)
+
+const themes = M.parseThemes("nord\tdark\nazure\tlight\nwhite\tlight\nazure\tdark\nbad name\tlight\n\nazure-dark\tdark\n")
+assert.deepStrictEqual(themes.map(t => t.name), ["azure", "azure-dark", "nord", "white"])
+assert.deepStrictEqual(M.themeChoices(themes, "light", "azure"), ["azure", "white"])
+assert.deepStrictEqual(M.themeChoices(themes, "dark", "gone"), ["gone", "azure-dark", "nord"])
+assert.strictEqual(M.cycle(["a", "b", "c"], "a", 1), "b")
+assert.strictEqual(M.cycle(["a", "b", "c"], "a", -1), "c")
+assert.strictEqual(M.cycle(["a", "b", "c"], "c", 1), "a")
+assert.strictEqual(M.cycle(["a", "b"], "zz", 1), "a")
+assert.strictEqual(M.cycle([], "x", 1), "x")
+assert.strictEqual(M.themeLabel("azure-dark"), "Azure Dark")
+assert.strictEqual(M.themeLabel("retro-82"), "Retro 82")
 console.log("all tests passed")
