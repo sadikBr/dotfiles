@@ -86,8 +86,8 @@ copied into `home/` once by hand.
   and per-prayer minute adjustments under Settings. At each prayer it sends a
   notification and plays the adhan with mpv (Hassan II Mosque recording,
   CC BY-SA, see `sounds/ATTRIBUTION.md`), or `~/.local/share/omarchy-prayer/adhan.opus`
-  when that exists (my Madina adhan, kept out of the repo); click the bar
-  button to stop it.
+  when that exists (my Madina adhan, kept out of the repo; `install.sh`
+  downloads it with yt-dlp); click the bar button to stop it.
   Optional reminder a few minutes before. State lives in
   `~/.local/state/omarchy-prayer.json` (not tracked). From a terminal:
   `omarchy-shell bsadik.prayer next | times | stop | test | status`.

@@ -84,6 +84,27 @@ install_arabic_fonts() (
   fc-cache -f "$fonts" >/dev/null
 )
 
+# The adhan the bsadik.prayer plugin plays: "Azan Madina", Muhammad Marwan
+# Qassas at Masjid al-Nabawi. It is someone else's upload with no license, so
+# the audio is fetched on each machine instead of being kept in this repo.
+madina_adhan_url="https://www.youtube.com/watch?v=eTpJvH8rGCc"
+madina_adhan="$HOME/.local/share/omarchy-prayer/adhan.opus"
+
+# install_madina_adhan: download and convert the adhan if it is missing.
+install_madina_adhan() (
+  if [[ -s $madina_adhan ]]; then
+    echo "Already installed"
+    exit 0
+  fi
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  yt-dlp -q --no-playlist -f bestaudio -x --audio-format wav -o "$tmp/src.%(ext)s" "$madina_adhan_url" || exit 1
+  mkdir -p "$(dirname "$madina_adhan")" || exit 1
+  ffmpeg -hide_banner -loglevel error -y -i "$tmp/src.wav" -af loudnorm=I=-16 -c:a libopus -b:a 96k "$tmp/adhan.opus" || exit 1
+  mv "$tmp/adhan.opus" "$madina_adhan" || exit 1
+  echo "Installed $madina_adhan"
+)
+
 if ((!files_only)); then
   say "Installing packages"
   mapfile -t packages < <(grep -vE '^\s*(#|$)' "$here/packages.txt")
@@ -113,6 +134,9 @@ if ((!files_only)); then
 
   say "Installing the Sakkal Majalla and Arabic Typesetting fonts"
   install_arabic_fonts || echo "Could not install them; everything else carries on. Run ./install.sh again later." >&2
+
+  say "Downloading the Madina adhan for the prayer times plugin"
+  install_madina_adhan || echo "Could not download it; the plugin plays its bundled adhan until you run ./install.sh again." >&2
 fi
 
 say "Copying config files"
