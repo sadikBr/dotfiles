@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "bsadik.prayer",
+  "name": "Prayer Times",
+  "version": "1.0.0",
+  "author": "bsadik",
+  "description": "Today's prayer times with a countdown to the next one, and the adhan played when each prayer time comes in",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Prayer Times",
+    "description": "Prayer times, countdown and adhan",
+    "category": "Productivity",
+    "allowMultiple": false
+  }
+}

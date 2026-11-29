@@ -78,6 +78,17 @@ copied into `home/` once by hand.
   (not tracked), so timers survive restarts. From a terminal:
   `omarchy-shell bsadik.focus toggle | stop | skip | breakNow | status |
   addTodo "…" | addTimer 10 "Tea"`.
+- `plugins/bsadik.prayer`: prayer times beside the clock. The bar shows the
+  next prayer and a countdown; the panel lists the day's times (arrows browse
+  other days) with a per-prayer adhan toggle. Times are computed offline from
+  the saved coordinates (default Ain El Aouda, Moroccan Habous method: Fajr
+  19°, Isha 17°, +5 min Dhuhr and Maghrib), with other methods, Hanafi Asr
+  and per-prayer minute adjustments under Settings. At each prayer it sends a
+  notification and plays the adhan with mpv (Hassan II Mosque recording,
+  CC BY-SA, see `sounds/ATTRIBUTION.md`); click the bar button to stop it.
+  Optional reminder a few minutes before. State lives in
+  `~/.local/state/omarchy-prayer.json` (not tracked). From a terminal:
+  `omarchy-shell bsadik.prayer next | times | stop | test | status`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three
