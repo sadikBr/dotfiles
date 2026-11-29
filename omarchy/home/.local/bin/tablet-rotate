@@ -1,0 +1,102 @@
+#!/bin/bash
+
+# Rotate the built-in screen to match how the laptop is held, from its
+# accelerometer. osk-auto starts this when the laptop is folded into a tablet
+# and stops it, turning the screen upright again, when it is unfolded.
+#
+# Touch and pen input are turned with the screen.
+#
+# Usage: tablet-rotate start|stop|status|read
+#   read   print the orientation the sensor reports now, without rotating
+
+pidfile="${XDG_RUNTIME_DIR:-/tmp}/tablet-rotate.pid"
+
+# Gravity along an axis has to exceed this (m/s^2, of 9.8) to count as that
+# way up. Below it, as when the tablet lies flat, the screen stays as it is.
+threshold=5.5
+
+running() {
+  [[ -r $pidfile ]] && kill -0 "$(<"$pidfile")" 2>/dev/null
+}
+
+sensor() {
+  local device
+  for device in /sys/bus/iio/devices/iio:device*; do
+    if [[ $(<"$device/name") == accel_3d ]] 2>/dev/null; then
+      echo "$device"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Hyprland transform for the way the laptop is held: 0 upright, 1 left side up,
+# 2 upside down, 3 right side up. Empty when no way is clearly up.
+orientation() {
+  local device="$1"
+  awk -v x="$(<"$device/in_accel_x_raw")" -v y="$(<"$device/in_accel_y_raw")" \
+    -v scale="$(<"$device/in_accel_scale")" -v threshold="$threshold" 'BEGIN {
+      x *= scale; y *= scale
+      ax = x < 0 ? -x : x; ay = y < 0 ? -y : y
+      # This sensor reads gravity as it pulls: -y with the screen upright.
+      if (ay >= ax && ay > threshold) print (y < 0 ? 0 : 2)
+      else if (ax > ay && ax > threshold) print (x > 0 ? 1 : 3)
+    }'
+}
+
+apply() {
+  local transform="$1" monitor scale
+  monitor=$(hyprctl monitors -j | jq -r '[.[] | select(.name | startswith("eDP"))][0].name // empty')
+  [[ -n $monitor ]] || return 1
+  scale=$(hyprctl monitors -j | jq -r --arg name "$monitor" '.[] | select(.name == $name) | .scale')
+  hyprctl eval "hl.monitor({ output = \"$monitor\", mode = \"preferred\", position = \"auto\", scale = $scale, transform = $transform }); hl.config({ input = { touchdevice = { transform = $transform }, tablet = { transform = $transform } } })" >/dev/null
+}
+
+case "$1" in
+start)
+  running || setsid -f "$0" run >/dev/null 2>&1
+  ;;
+stop)
+  running && kill "$(<"$pidfile")"
+  rm -f "$pidfile"
+  apply 0
+  ;;
+status)
+  running && echo "running" || echo "stopped"
+  ;;
+read)
+  device=$(sensor) || { echo "no accelerometer found" >&2; exit 1; }
+  case "$(orientation "$device")" in
+    0) echo "upright" ;;
+    1) echo "left side up" ;;
+    2) echo "upside down" ;;
+    3) echo "right side up" ;;
+    *) echo "flat (no clear way up)" ;;
+  esac
+  ;;
+run)
+  device=$(sensor) || exit 1
+  echo $$ >"$pidfile"
+  current=0
+  candidate=""
+  while true; do
+    now=$(orientation "$device")
+    # Turn only once two readings in a row agree, so a wobble doesn't.
+    if [[ -n $now && $now != "$current" ]]; then
+      if [[ $now == "$candidate" ]]; then
+        apply "$now" && current=$now
+        candidate=""
+      else
+        candidate=$now
+      fi
+    else
+      candidate=""
+    fi
+    sleep 0.6
+  done
+  ;;
+*)
+  echo "Usage: tablet-rotate start|stop|status|read" >&2
+  exit 1
+  ;;
+esac

@@ -44,6 +44,8 @@ Panel {
   property bool followSun: false
   property int lightOffset: 0
   property int darkOffset: 0
+  // How warm the night light is, in kelvin (lower is warmer).
+  property int warmth: 4000
   property bool configLoaded: false
 
   // ---- State ----
@@ -88,7 +90,7 @@ Panel {
       + " · " + Model.formatWait(minutesLeft)
 
   // ---- Keyboard cursor: one row at a time, top to bottom ----
-  readonly property var rows: ["now", "auto", "sun", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight"]
+  readonly property var rows: ["now", "auto", "sun", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight", "warmth"]
   property int cursor: 0
   property bool cursorActive: false
 
@@ -113,6 +115,8 @@ Panel {
     else if (row === "darkAt") stepStart("dark", direction)
     else if (row === "lightTheme") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
     else if (row === "darkTheme") chooseTheme("dark", Model.cycle(darkChoices, darkTheme, direction))
+    // Right is warmer, which is fewer kelvin.
+    else if (row === "warmth") setWarmth(warmth - direction * Model.WARMTH_STEP)
   }
 
   // Enter/Space on a row.
@@ -156,7 +160,8 @@ Panel {
       nightlight: root.nightlightAuto,
       followSun: root.followSun,
       lightOffset: root.lightOffset,
-      darkOffset: root.darkOffset
+      darkOffset: root.darkOffset,
+      warmth: root.warmth
     }, null, 2) + "\n")
   }
 
@@ -245,11 +250,28 @@ Panel {
     edited()
   }
 
+  // Omarchy's own night light is one fixed warmth, so turning it on sets the
+  // chosen temperature directly and then has the service re-read it, which
+  // keeps the bar's indicator and `omarchy toggle nightlight` in step.
   function setNightlight(value) {
     if (!bar) return
     nightlight = value
-    bar.run("omarchy-shell nightlight " + (value ? "enable" : "disable"))
+    if (value) {
+      bar.run("pgrep -x hyprsunset >/dev/null || { setsid uwsm-app -- hyprsunset >/dev/null 2>&1 & sleep 1; }; "
+        + "hyprctl hyprsunset temperature " + Number(root.warmth) + " >/dev/null; omarchy-shell -q nightlight refresh")
+    } else {
+      bar.run("omarchy-shell -q nightlight disable")
+    }
     nightlightSettle.restart()
+  }
+
+  function setWarmth(kelvin) {
+    var next = Model.clampWarmth(kelvin, warmth)
+    if (next === warmth) return
+    warmth = next
+    // Show it straight away when the night light is on.
+    if (nightlight) setNightlight(true)
+    edited()
   }
 
   onOpenedChanged: {
@@ -295,7 +317,8 @@ Panel {
       var config = Model.parseConfig(text(), {
         auto: root.auto, lightAt: root.lightAt, darkAt: root.darkAt,
         light: root.lightTheme, dark: root.darkTheme, nightlight: root.nightlightAuto,
-        followSun: root.followSun, lightOffset: root.lightOffset, darkOffset: root.darkOffset
+        followSun: root.followSun, lightOffset: root.lightOffset, darkOffset: root.darkOffset,
+        warmth: root.warmth
       })
       root.auto = config.auto
       root.lightAt = config.lightAt
@@ -306,6 +329,7 @@ Panel {
       root.followSun = config.followSun
       root.lightOffset = config.lightOffset
       root.darkOffset = config.darkOffset
+      root.warmth = config.warmth
       root.configLoaded = true
       root.tick()
     }
@@ -423,7 +447,7 @@ Panel {
         followSun: root.followSun, location: root.location ? root.location.name : "",
         sunrise: root.sun ? Model.formatTime(root.sun.rise) : "", sunset: root.sun ? Model.formatTime(root.sun.set) : "",
         lightOffset: root.lightOffset, darkOffset: root.darkOffset,
-        nightlightWithDark: root.nightlightAuto, nightlight: root.nightlight,
+        nightlightWithDark: root.nightlightAuto, nightlight: root.nightlight, warmth: root.warmth,
         handled: root.handled, minutesToNextSwitch: root.minutesLeft
       })
     }
@@ -636,6 +660,67 @@ Panel {
           activeFocusOnTab: false
           onClicked: root.setNightlight(!root.nightlight)
           onHovered: function(isHovered) { if (isHovered) root.pointAt("nightlight") }
+        }
+
+        // ---------- Warmth ----------
+        Column {
+          width: parent.width
+          spacing: Style.space(6)
+
+          Item {
+            width: parent.width
+            implicitHeight: Math.max(warmthTitle.implicitHeight, warmthValue.implicitHeight)
+
+            PanelSectionHeader {
+              id: warmthTitle
+              text: "WARMTH"
+              foreground: root.bar.foreground
+              fontFamily: root.bar.fontFamily
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+              id: warmthValue
+              textFormat: Text.PlainText
+              // While dragging, show where the knob is rather than the saved value.
+              text: Commons.I18n.formatNumber(warmthSlider.dragging
+                ? Model.sliderToWarmth(warmthSlider.liveValue) : root.warmth) + "K"
+              color: Qt.darker(root.bar.foreground, 1.4)
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(6)
+              anchors.verticalCenter: parent.verticalCenter
+            }
+          }
+
+          CursorSurface {
+            width: parent.width
+            height: warmthSlider.implicitHeight + Style.spacing.controlGap
+            hasCursor: root.cursorOn("warmth")
+            foreground: root.bar.foreground
+            outline: true
+
+            PanelSlider {
+              id: warmthSlider
+              bar: root.bar
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(6)
+              anchors.rightMargin: Style.space(6)
+              minimum: 0
+              maximum: Model.warmthToSlider(Model.WARMEST)
+              step: 1
+              integer: true
+              value: Model.warmthToSlider(root.warmth)
+              onReleased: function(position) { root.setWarmth(Model.sliderToWarmth(position)) }
+            }
+
+            HoverHandler {
+              onHoveredChanged: if (hovered) root.pointAt("warmth")
+            }
+          }
         }
       }
     }

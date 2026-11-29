@@ -49,13 +49,13 @@ assert.strictEqual(M.parseState('{"handled":"dark@x"}'), "dark@x")
 assert.strictEqual(M.parseState('{"handled":5}'), "")
 
 const defaults = { auto: true, lightAt: 420, darkAt: 1140, light: "azure", dark: "azure-dark", nightlight: false,
-  followSun: false, lightOffset: 0, darkOffset: 0 }
+  followSun: false, lightOffset: 0, darkOffset: 0, warmth: 4000 }
 assert.deepStrictEqual(M.parseConfig("", defaults), defaults)
 assert.deepStrictEqual(M.parseConfig("[1]", defaults), defaults)
 assert.deepStrictEqual(
   M.parseConfig('{"auto":false,"lightAt":"06:30","darkAt":"20:15","light":"white","dark":"nord","nightlight":true}', defaults),
   { auto: false, lightAt: 390, darkAt: 1215, light: "white", dark: "nord", nightlight: true,
-    followSun: false, lightOffset: 0, darkOffset: 0 })
+    followSun: false, lightOffset: 0, darkOffset: 0, warmth: 4000 })
 assert.deepStrictEqual(
   M.parseConfig('{"followSun":true,"lightOffset":30,"darkOffset":-9999}', defaults),
   Object.assign({}, defaults, { followSun: true, lightOffset: 30, darkOffset: -180 }))
@@ -115,5 +115,16 @@ assert.deepStrictEqual(M.findLocation(shellJson), { name: "Ain El Aouda", lat: 3
 assert.strictEqual(M.findLocation('{"bar":{"layout":{"right":[{"id":"omarchy.audio"}]}}}'), null)
 assert.strictEqual(M.findLocation("nonsense"), null)
 assert.strictEqual(M.findLocation(JSON.stringify({ bar: { layout: { left: [{ id: "x.elsewhen", cities: [{ lat: 999, lon: 0 }] }] } } })), null)
+
+assert.strictEqual(M.clampWarmth(3300, 4000), 3250)
+assert.strictEqual(M.clampWarmth(100, 4000), 2500)
+assert.strictEqual(M.clampWarmth(9000, 4000), 5500)
+assert.strictEqual(M.clampWarmth("3000", 4000), 4000)
+assert.strictEqual(M.parseConfig('{"warmth":3000}', defaults).warmth, 3000)
+assert.strictEqual(M.parseConfig('{"warmth":"hot"}', defaults).warmth, 4000)
+// the slider and kelvin are inverses of each other across the whole range
+for (let k = M.WARMEST; k <= M.COOLEST; k += M.WARMTH_STEP) assert.strictEqual(M.sliderToWarmth(M.warmthToSlider(k)), k)
+assert.strictEqual(M.warmthToSlider(M.COOLEST), 0)
+assert.ok(M.warmthToSlider(M.WARMEST) > M.warmthToSlider(4000))   // further right is warmer
 
 console.log("all tests passed")

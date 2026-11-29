@@ -62,7 +62,7 @@ copied into `home/` once by hand.
   (fixed times, or sunrise and sunset for the first World Clock city, with an
   offset),
   pick the theme for each, and control the night light (on its own, or tied
-  to the dark theme). Right click on the icon switches theme by hand; that
+  to the dark theme) and how warm it is. Right click on the icon switches theme by hand; that
   choice holds until the next scheduled switch. Settings are saved to
   `auto-theme.json` (also tracked here). From a terminal:
   `omarchy-shell bsadik.auto-theme toggle | flip | auto on|off | status`.
@@ -83,6 +83,10 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
 
 - `home/.local/bin/osk-toggle`, `osk-auto`: on-screen keyboard (wvkbd) themed
   from the current Omarchy theme, and the tablet-mode helper.
+- `home/.local/bin/tablet-rotate`: turns the screen, touch and pen with the
+  tablet, read straight from the accelerometer (no extra packages). `osk-auto`
+  starts it in tablet mode and stops it, upright again, when unfolded.
+  `tablet-rotate read` prints what the sensor reports.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12.

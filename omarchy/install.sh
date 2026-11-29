@@ -67,7 +67,7 @@ say "Copying config files"
 while IFS= read -r -d '' source; do
   copy_file "$source" "$HOME/${source#"$here/home/"}"
 done < <(find "$here/home" -type f -print0)
-chmod +x "$HOME/.local/bin/osk-toggle" "$HOME/.local/bin/osk-auto" \
+chmod +x "$HOME/.local/bin/osk-toggle" "$HOME/.local/bin/osk-auto" "$HOME/.local/bin/tablet-rotate" \
   "$HOME/.config/omarchy/plugins/bsadik.monitor/wm-settings"
 
 if [[ -n $machine ]]; then

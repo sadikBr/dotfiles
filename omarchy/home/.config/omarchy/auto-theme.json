@@ -7,5 +7,6 @@
   "nightlight": true,
   "followSun": true,
   "lightOffset": 0,
-  "darkOffset": 0
+  "darkOffset": 0,
+  "warmth": 4000
 }

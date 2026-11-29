@@ -25,8 +25,16 @@
               "lat": 33.80333,
               "lon": -6.79461,
               "region": "Rabat-Salé-Kénitra, MA"
+            },
+            {
+              "name": "Demnate",
+              "zone": "Africa/Casablanca",
+              "lat": 31.73443,
+              "lon": -7.00505,
+              "region": "Beni Mellal-Khenifra, MA"
             }
-          ]
+          ],
+          "units": "C"
         },
         {
           "id": "omarchy.weather"

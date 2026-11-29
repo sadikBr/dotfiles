@@ -8,6 +8,7 @@
 #     when focus leaves. Text-field focus is read from fcitx5, which already
 #     tracks it for every app.
 #   - the touch navigation strip (shell plugin bsadik.tablet-nav) is shown.
+#   - the screen turns with the tablet (tablet-rotate).
 #
 # Usage: osk-auto start|stop|status
 
@@ -34,12 +35,14 @@ case "$1" in
 start)
   running || setsid -f "$0" run >/dev/null 2>&1
   omarchy-shell -q bsadik.tablet-nav show
+  tablet-rotate start
   ;;
 stop)
   running && kill "$(<"$pidfile")"
   rm -f "$pidfile"
   hide
   omarchy-shell -q bsadik.tablet-nav hide
+  tablet-rotate stop
   ;;
 status)
   running && echo "running" || echo "stopped"

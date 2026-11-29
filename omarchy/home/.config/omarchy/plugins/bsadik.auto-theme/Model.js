@@ -71,7 +71,8 @@ function parseConfig(text, defaults) {
   var config = {
     auto: defaults.auto, lightAt: defaults.lightAt, darkAt: defaults.darkAt,
     light: defaults.light, dark: defaults.dark, nightlight: defaults.nightlight,
-    followSun: defaults.followSun, lightOffset: defaults.lightOffset, darkOffset: defaults.darkOffset
+    followSun: defaults.followSun, lightOffset: defaults.lightOffset, darkOffset: defaults.darkOffset,
+    warmth: defaults.warmth
   }
   try {
     var data = JSON.parse(String(text || ""))
@@ -81,6 +82,7 @@ function parseConfig(text, defaults) {
     if (typeof data.followSun === "boolean") config.followSun = data.followSun
     config.lightOffset = clampOffset(data.lightOffset, config.lightOffset)
     config.darkOffset = clampOffset(data.darkOffset, config.darkOffset)
+    config.warmth = clampWarmth(data.warmth, config.warmth)
     config.lightAt = parseTime(data.lightAt, config.lightAt)
     config.darkAt = parseTime(data.darkAt, config.darkAt)
     if (isThemeName(data.light)) config.light = data.light
@@ -88,6 +90,19 @@ function parseConfig(text, defaults) {
   } catch (e) {}
   return config
 }
+
+// Night light color temperature in kelvin: lower is warmer. The range stays
+// under 6000K, the point the night light service counts as "off".
+var WARMEST = 2500, COOLEST = 5500, WARMTH_STEP = 250
+function clampWarmth(value, fallback) {
+  if (typeof value !== "number" || !isFinite(value)) return fallback
+  var stepped = Math.round(value / WARMTH_STEP) * WARMTH_STEP
+  return Math.max(WARMEST, Math.min(COOLEST, stepped))
+}
+
+// The slider runs the other way from kelvin, so further right is warmer.
+function warmthToSlider(kelvin) { return (COOLEST - kelvin) / WARMTH_STEP }
+function sliderToWarmth(position) { return clampWarmth(COOLEST - Math.round(position) * WARMTH_STEP, COOLEST) }
 
 // Minutes before (negative) or after sunrise or sunset, at most three hours.
 var MAX_OFFSET = 180
@@ -206,6 +221,8 @@ if (typeof module !== "undefined") {
     isThemeName: isThemeName, stepTime: stepTime, parseThemes: parseThemes,
     themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel,
     clampOffset: clampOffset, formatOffset: formatOffset, sunTimesUtc: sunTimesUtc,
-    sunTimes: sunTimes, findLocation: findLocation, MAX_OFFSET: MAX_OFFSET
+    sunTimes: sunTimes, findLocation: findLocation, MAX_OFFSET: MAX_OFFSET,
+    clampWarmth: clampWarmth, warmthToSlider: warmthToSlider, sliderToWarmth: sliderToWarmth,
+    WARMEST: WARMEST, COOLEST: COOLEST, WARMTH_STEP: WARMTH_STEP
   }
 }
