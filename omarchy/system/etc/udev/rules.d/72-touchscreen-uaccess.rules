@@ -1,0 +1,4 @@
+# Let the user logged in at the seat read touchscreens (only touchscreens, not
+# keyboards), so ~/.local/bin/touch-gestures can see multi-finger swipes
+# without joining the input group. Must sort before 73-seat-late.rules.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", TAG+="uaccess"

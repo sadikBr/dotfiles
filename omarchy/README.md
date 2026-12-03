@@ -115,6 +115,13 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   tablet, read straight from the accelerometer (no extra packages). `osk-auto`
   starts it in tablet mode and stops it, upright again, when unfolded.
   `tablet-rotate read` prints what the sensor reports.
+- `home/.local/bin/touch-gestures`: touchscreen swipes in tablet mode. Three
+  fingers left/right go to the previous/next workspace; two fingers focus the
+  window in the swipe's direction. Follows the screen's rotation; pinches and
+  slow scrolls are ignored. `osk-auto` starts and stops it;
+  `touch-gestures run --debug` prints what it sees. It reads the touchscreen
+  through `system/etc/udev/rules.d/72-touchscreen-uaccess.rules`, which
+  `install.sh` installs with sudo.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from

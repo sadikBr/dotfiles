@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Multi-finger swipes on the touchscreen, for tablet mode.
+
+  three fingers, left / right   previous / next workspace
+  two fingers, any direction    focus the window that way
+
+Hyprland's own gestures only cover the touchpad, so this reads the touch-
+screen directly (no extra packages). The touches still reach the app under
+them; a swipe only counts when every finger moves the same way, quickly and
+far enough, so pinching, zooming and slow two-finger scrolling are left alone.
+Directions follow the screen as tablet-rotate turns it.
+
+Reading the touchscreen needs the udev rule 72-touchscreen-uaccess.rules
+(in the dotfiles repo), which lets the logged-in user read touchscreens only.
+
+osk-auto starts this in tablet mode and stops it when unfolded.
+
+Usage: touch-gestures start|stop|status|run [--debug]
+"""
+
+import fcntl
+import json
+import math
+import os
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+# What each swipe does, as Hyprland dispatchers. "left" means the fingers
+# moved left. Edit to taste; a missing entry does nothing.
+ACTIONS = {
+    3: {
+        "left": 'focus({ workspace = "m-1" })',
+        "right": 'focus({ workspace = "m+1" })',
+    },
+    2: {
+        "left": 'focus({ direction = "l" })',
+        "right": 'focus({ direction = "r" })',
+        "up": 'focus({ direction = "u" })',
+        "down": 'focus({ direction = "d" })',
+    },
+}
+
+# How far the fingers must travel, as a share of the screen's width or height
+# in the swipe's direction, and how quickly the swipe must be done.
+MIN_TRAVEL = {2: 0.14, 3: 0.10}
+MAX_SECONDS = {2: 0.6, 3: 0.9}
+# Travel along the swipe must be this many times the travel across it.
+DOMINANCE = 1.8
+# Each finger must move with the group, not against it (cosine).
+AGREEMENT = 0.75
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "touch-gestures.pid")
+
+EV_SYN, EV_ABS = 0x00, 0x03
+SYN_REPORT = 0
+ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
+INPUT_PROP_DIRECT = 0x01
+EVENT = struct.Struct("llHHi")
+
+DEBUG = False
+
+
+def log(*parts):
+    if DEBUG:
+        print(*parts, file=sys.stderr, flush=True)
+
+
+def bits(path):
+    """Parse a sysfs capability bitmap (space separated hex words, high first)."""
+    words = open(path).read().split()
+    value = 0
+    for word in words:
+        value = (value << 64) | int(word, 16)
+    return value
+
+
+def find_touchscreen():
+    """The first direct-touch multitouch device: a touchscreen, not a pad or pen."""
+    for name in sorted(os.listdir("/sys/class/input")):
+        if not name.startswith("event"):
+            continue
+        device = f"/sys/class/input/{name}/device"
+        try:
+            direct = bits(f"{device}/properties") >> INPUT_PROP_DIRECT & 1
+            abs_caps = bits(f"{device}/capabilities/abs")
+            label = open(f"{device}/name").read().strip()
+        except OSError:
+            continue
+        has_mt = abs_caps >> ABS_MT_POSITION_X & 1 and abs_caps >> ABS_MT_TRACKING_ID & 1
+        if direct and has_mt and "pen" not in label.lower() and "stylus" not in label.lower():
+            return f"/dev/input/{name}", label
+    return None, None
+
+
+def abs_range(fd, code):
+    # EVIOCGABS(code) = _IOR('E', 0x40 + code, struct input_absinfo)
+    request = (2 << 30) | (24 << 16) | (ord("E") << 8) | (0x40 + code)
+    info = fcntl.ioctl(fd, request, bytes(24))
+    _value, minimum, maximum = struct.unpack("6i", info)[:3]
+    return minimum, max(maximum, minimum + 1)
+
+
+def screen_transform():
+    """Hyprland transform of the built-in screen (0 upright .. 3), as tablet-rotate sets it."""
+    try:
+        monitors = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=1).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+    for monitor in monitors:
+        if str(monitor.get("name", "")).startswith("eDP"):
+            return int(monitor.get("transform", 0)) % 4
+    return 0
+
+
+def to_screen(dx, dy, transform):
+    """Turn a movement on the panel into one on the screen as it is held.
+
+    Transform 1 is held left side up: the panel's top points right and its
+    right points down. 3 is the mirror of that, 2 is upside down.
+    """
+    if transform == 1:
+        return -dy, dx
+    if transform == 2:
+        return -dx, -dy
+    if transform == 3:
+        return dy, -dx
+    return dx, dy
+
+
+def dispatch(action):
+    subprocess.Popen(["hyprctl", "eval", f"hl.dispatch(hl.dsp.{action})"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class Tracker:
+    def __init__(self, xr, yr):
+        self.xr, self.yr = xr, yr
+        self.slot = 0
+        self.ids = {}        # slot -> tracking id, for fingers down now
+        self.pos = {}        # slot -> (x, y) now, normalised 0..1
+        self.reset()
+
+    def reset(self):
+        self.peak = 0        # most fingers down at once in this touch
+        self.start = {}      # slot -> position when the peak was reached
+        self.last = {}       # slot -> last position while at the peak
+        self.started_at = 0.0
+        self.done = False    # the peak broke up; wait for all fingers to lift
+
+    def norm(self, code, value):
+        lo, hi = self.xr if code == ABS_MT_POSITION_X else self.yr
+        return (value - lo) / (hi - lo)
+
+    def event(self, kind, code, value):
+        if kind == EV_ABS:
+            if code == ABS_MT_SLOT:
+                self.slot = value
+            elif code == ABS_MT_TRACKING_ID:
+                if value < 0:
+                    self.ids.pop(self.slot, None)
+                else:
+                    self.ids[self.slot] = value
+            elif code in (ABS_MT_POSITION_X, ABS_MT_POSITION_Y):
+                x, y = self.pos.get(self.slot, (0.0, 0.0))
+                if code == ABS_MT_POSITION_X:
+                    x = self.norm(code, value)
+                else:
+                    y = self.norm(code, value)
+                self.pos[self.slot] = (x, y)
+        elif kind == EV_SYN and code == SYN_REPORT:
+            self.frame()
+
+    def frame(self):
+        down = set(self.ids)
+        count = len(down)
+        if count == 0:
+            if self.peak:
+                self.finish()
+            self.reset()
+            return
+        if self.done:
+            return
+        if count > self.peak:
+            # More fingers joined: the gesture starts over from here.
+            self.peak = count
+            self.start = {s: self.pos.get(s, (0, 0)) for s in down}
+            self.last = dict(self.start)
+            self.started_at = time.monotonic()
+        elif count < self.peak:
+            # A finger lifted: judge the swipe on where they were just before.
+            self.finish()
+            self.done = True
+        else:
+            self.last = {s: self.pos.get(s, (0, 0)) for s in down}
+
+    def finish(self):
+        if self.done:
+            return
+        self.done = True
+        fingers = self.peak
+        if fingers not in ACTIONS:
+            return
+        elapsed = time.monotonic() - self.started_at
+        moves = [(self.last[s][0] - self.start[s][0], self.last[s][1] - self.start[s][1])
+                 for s in self.start if s in self.last]
+        if len(moves) != fingers:
+            return
+        dx = sum(m[0] for m in moves) / fingers
+        dy = sum(m[1] for m in moves) / fingers
+        length = math.hypot(dx, dy)
+        if length == 0:
+            return
+        # Every finger heads the same way as the group: not a pinch or twist.
+        for mx, my in moves:
+            ml = math.hypot(mx, my)
+            if ml == 0 or (mx * dx + my * dy) / (ml * length) < AGREEMENT:
+                log(f"{fingers} fingers: fingers disagree, ignored")
+                return
+        sx, sy = to_screen(dx, dy, screen_transform())
+        if abs(sx) >= abs(sy):
+            direction, along, across = ("right" if sx > 0 else "left"), abs(sx), abs(sy)
+        else:
+            direction, along, across = ("down" if sy > 0 else "up"), abs(sy), abs(sx)
+        log(f"{fingers} fingers {direction}: travel {along:.2f}, across {across:.2f}, {elapsed:.2f}s")
+        if along < MIN_TRAVEL[fingers] or elapsed > MAX_SECONDS[fingers]:
+            return
+        if across * DOMINANCE > along:
+            return
+        action = ACTIONS[fingers].get(direction)
+        if action:
+            log("  ->", action)
+            dispatch(action)
+
+
+def run():
+    path, label = find_touchscreen()
+    if not path:
+        print("touch-gestures: no touchscreen found", file=sys.stderr)
+        return 1
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except PermissionError:
+        print(f"touch-gestures: cannot read {path} ({label}); install 72-touchscreen-uaccess.rules", file=sys.stderr)
+        return 1
+    log(f"reading {path} ({label})")
+    tracker = Tracker(abs_range(fd, ABS_MT_POSITION_X), abs_range(fd, ABS_MT_POSITION_Y))
+    buffer = b""
+    while True:
+        select.select([fd], [], [])
+        data = os.read(fd, EVENT.size * 64)
+        if not data:
+            return 1
+        buffer += data
+        while len(buffer) >= EVENT.size:
+            _sec, _usec, kind, code, value = EVENT.unpack_from(buffer)
+            buffer = buffer[EVENT.size:]
+            tracker.event(kind, code, value)
+
+
+def running_pid():
+    try:
+        pid = int(open(PIDFILE).read())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def main(argv):
+    global DEBUG
+    command = argv[1] if len(argv) > 1 else ""
+    DEBUG = "--debug" in argv
+    if command == "start":
+        if not running_pid():
+            subprocess.Popen([argv[0], "run"], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+    if command == "stop":
+        pid = running_pid()
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+        return 0
+    if command == "status":
+        print("running" if running_pid() else "stopped")
+        return 0
+    if command == "run":
+        if not DEBUG:
+            with open(PIDFILE, "w") as f:
+                f.write(str(os.getpid()))
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        try:
+            return run()
+        except KeyboardInterrupt:
+            return 0
+    print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

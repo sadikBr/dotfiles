@@ -9,6 +9,7 @@
 #     tracks it for every app.
 #   - the touch navigation strip (shell plugin bsadik.tablet-nav) is shown.
 #   - the screen turns with the tablet (tablet-rotate).
+#   - multi-finger swipes switch workspaces and windows (touch-gestures).
 #
 # Usage: osk-auto start|stop|status
 
@@ -36,6 +37,7 @@ start)
   running || setsid -f "$0" run >/dev/null 2>&1
   omarchy-shell -q bsadik.tablet-nav show
   tablet-rotate start
+  touch-gestures start
   ;;
 stop)
   running && kill "$(<"$pidfile")"
@@ -43,6 +45,7 @@ stop)
   hide
   omarchy-shell -q bsadik.tablet-nav hide
   tablet-rotate stop
+  touch-gestures stop
   ;;
 status)
   running && echo "running" || echo "stopped"

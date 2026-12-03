@@ -144,6 +144,7 @@ while IFS= read -r -d '' source; do
   copy_file "$source" "$HOME/${source#"$here/home/"}"
 done < <(find "$here/home" -type f -print0)
 chmod +x "$HOME/.local/bin/osk-toggle" "$HOME/.local/bin/osk-auto" "$HOME/.local/bin/tablet-rotate" \
+  "$HOME/.local/bin/touch-gestures" \
   "$HOME/.config/omarchy/plugins/bsadik.monitor/wm-settings"
 
 if [[ -n $machine ]]; then
@@ -154,6 +155,15 @@ if [[ -n $machine ]]; then
 fi
 
 if ((!files_only)); then
+  # Lets touch-gestures read the touchscreen (and nothing else) as the seat user.
+  rule=/etc/udev/rules.d/72-touchscreen-uaccess.rules
+  if ! cmp -s "$here/system$rule" "$rule"; then
+    say "Installing the touchscreen udev rule"
+    sudo install -m 644 "$here/system$rule" "$rule"
+    sudo udevadm control --reload
+    sudo udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHSCREEN=1
+  fi
+
   say "Setting the theme"
   omarchy theme set azure
 fi
