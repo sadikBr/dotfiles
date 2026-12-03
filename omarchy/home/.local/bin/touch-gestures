@@ -2,7 +2,8 @@
 """Multi-finger swipes on the touchscreen, for tablet mode.
 
   three fingers, left / right   previous / next workspace
-  two fingers, any direction    focus the window that way
+  two fingers, any direction    focus the next window the other way,
+                                as if dragging the windows along
 
 Hyprland's own gestures only cover the touchpad, so this reads the touch-
 screen directly (no extra packages). The touches still reach the app under
@@ -36,11 +37,13 @@ ACTIONS = {
         "left": 'focus({ workspace = "m-1" })',
         "right": 'focus({ workspace = "m+1" })',
     },
+    # Two fingers move like dragging the windows: swipe left to bring in
+    # the window on the right.
     2: {
-        "left": 'focus({ direction = "l" })',
-        "right": 'focus({ direction = "r" })',
-        "up": 'focus({ direction = "u" })',
-        "down": 'focus({ direction = "d" })',
+        "left": 'focus({ direction = "r" })',
+        "right": 'focus({ direction = "l" })',
+        "up": 'focus({ direction = "d" })',
+        "down": 'focus({ direction = "u" })',
     },
 }
 
