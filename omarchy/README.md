@@ -115,14 +115,16 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   tablet, read straight from the accelerometer (no extra packages). `osk-auto`
   starts it in tablet mode and stops it, upright again, when unfolded.
   `tablet-rotate read` prints what the sensor reports.
-- `home/.local/bin/touch-gestures`: touchscreen swipes in tablet mode, moving
-  like dragging the screen: three fingers bring in the next window (swipe
-  left to focus right), four fingers left/right go to the next/previous
-  workspace. Two fingers are left to apps for pinch-zoom and scrolling.
-  Follows the screen's rotation. `osk-auto` starts and stops it;
-  `touch-gestures run --debug` prints what it sees. It reads the touchscreen
-  through `system/etc/udev/rules.d/72-touchscreen-uaccess.rules`, which
-  `install.sh` installs with sudo.
+- `home/.local/bin/touch-gestures`: touchscreen gestures, started at login
+  from `home/.config/hypr/autostart.lua`. Swipes move like dragging the
+  screen: three fingers bring in the next window (swipe left to focus right),
+  four fingers left/right go to the next/previous workspace; two fingers are
+  left to apps for pinch-zoom and scrolling. A one-finger tap on a window cut
+  off by the screen edge scrolls it into view, as a mouse click does. Follows
+  the screen's rotation. `touch-gestures run --debug` prints what it sees. It
+  reads the touchscreen through
+  `system/etc/udev/rules.d/72-touchscreen-uaccess.rules`, which `install.sh`
+  installs with sudo.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from

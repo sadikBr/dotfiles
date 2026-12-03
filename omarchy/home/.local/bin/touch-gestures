@@ -4,6 +4,8 @@
   three fingers, any direction  focus the next window the other way,
                                 as if dragging the windows along
   four fingers, left / right    next / previous workspace
+  one-finger tap                a tiled window cut off by the screen edge
+                                scrolls into view, as a mouse click does
 
 Two fingers are left to apps: they pinch to zoom, pan and scroll, and the
 touches can't be kept from them, so any two-finger swipe would fight them.
@@ -17,7 +19,7 @@ Directions follow the screen as tablet-rotate turns it.
 Reading the touchscreen needs the udev rule 72-touchscreen-uaccess.rules
 (in the dotfiles repo), which lets the logged-in user read touchscreens only.
 
-osk-auto starts this in tablet mode and stops it when unfolded.
+Hyprland starts this at login (~/.config/hypr/autostart.lua).
 
 Usage: touch-gestures start|stop|status|run [--debug]
 """
@@ -30,7 +32,9 @@ import select
 import signal
 import struct
 import subprocess
+import re
 import sys
+import threading
 import time
 
 # What each swipe does, as Hyprland dispatchers. "left" means the fingers
@@ -56,6 +60,9 @@ ACTIONS = {
 # in the swipe's direction, and how quickly the swipe must be done.
 MIN_TRAVEL = {3: 0.10, 4: 0.10}
 MAX_SECONDS = {3: 0.9, 4: 0.9}
+# A tap: one finger, lifted this soon, having moved less than this.
+TAP_SECONDS = 0.4
+TAP_SLOP = 0.02
 # Travel along the swipe must be this many times the travel across it.
 DOMINANCE = 1.8
 # Each finger must move with the group, not against it (cosine).
@@ -144,6 +151,54 @@ def dispatch(action):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def hypr_json(*args):
+    try:
+        out = subprocess.run(["hyprctl", *args, "-j"], capture_output=True, text=True, timeout=1).stdout
+        return json.loads(out)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def bring_into_view():
+    """After a tap, scroll the focused window into view if the screen edge cuts it.
+
+    A touch focuses the window under it, but unlike a mouse click it does not
+    scroll the scrolling layout to it. Focusing it through a dispatcher does,
+    and only when the focus actually moves, so hop to a neighbour and back in
+    one go (one frame: nothing flickers).
+    """
+    time.sleep(0.15)  # let Hyprland settle the focus from the tap first
+    window = hypr_json("activewindow")
+    if not window or window.get("floating") or window.get("fullscreen"):
+        return
+    workspace = hypr_json("activeworkspace") or {}
+    if workspace.get("tiledLayout") != "scrolling":
+        return
+    monitor = next((m for m in hypr_json("monitors") or [] if m.get("id") == window.get("monitor")), None)
+    if not monitor:
+        return
+    scale = monitor.get("scale") or 1
+    width = (monitor["height"] if monitor.get("transform", 0) % 2 else monitor["width"]) / scale
+    left = monitor.get("x", 0)
+    x, w = window["at"][0], window["size"][0]
+    if x >= left - 1 and x + w <= left + width + 1:
+        return  # fully on screen already
+    address = str(window.get("address", ""))
+    others = [c for c in hypr_json("clients") or []
+              if c.get("workspace", {}).get("id") == window.get("workspace", {}).get("id")
+              and not c.get("floating") and c.get("address") != address]
+    if not others or not re.fullmatch(r"0x[0-9a-f]+", address):
+        return
+    other = str(others[0]["address"])
+    if not re.fullmatch(r"0x[0-9a-f]+", other):
+        return
+    log("  -> bring", address, "into view")
+    subprocess.run(["hyprctl", "eval",
+                    f'hl.dispatch(hl.dsp.focus({{ window = "address:{other}" }})) '
+                    f'hl.dispatch(hl.dsp.focus({{ window = "address:{address}" }}))'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+
+
 class Tracker:
     def __init__(self, xr, yr):
         self.xr, self.yr = xr, yr
@@ -210,9 +265,17 @@ class Tracker:
             return
         self.done = True
         fingers = self.peak
+        elapsed = time.monotonic() - self.started_at
+        if fingers == 1:
+            for s in self.start:
+                if s in self.last:
+                    moved = math.hypot(self.last[s][0] - self.start[s][0], self.last[s][1] - self.start[s][1])
+                    if moved < TAP_SLOP and elapsed < TAP_SECONDS:
+                        log("tap")
+                        threading.Thread(target=bring_into_view, daemon=True).start()
+            return
         if fingers not in ACTIONS:
             return
-        elapsed = time.monotonic() - self.started_at
         moves = [(self.last[s][0] - self.start[s][0], self.last[s][1] - self.start[s][1])
                  for s in self.start if s in self.last]
         if len(moves) != fingers:
