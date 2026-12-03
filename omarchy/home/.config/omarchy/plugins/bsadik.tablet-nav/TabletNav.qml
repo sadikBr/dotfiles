@@ -1,26 +1,31 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// A strip of touch buttons, shown only while the laptop is folded into a
-// tablet. It stands in for the keyboard shortcuts that move between windows
-// and workspaces, opens a grid of apps to launch, takes screenshots, and sits
-// above fullscreen windows.
+// A floating dock of touch buttons, shown only while the laptop is folded
+// into a tablet. It stands in for the keyboard shortcuts that move between
+// windows and workspaces, opens a grid of apps to launch, takes screenshots,
+// and sits above fullscreen windows.
 //
-// The grip at the top of the strip moves it: drag it anywhere on screen, or
-// tap it to fold the strip down to just the grip and back. Where it sits and
-// whether it is folded are kept in ~/.local/state/bsadik-tablet-nav.json.
+// The dock always rests against a screen edge: drag its handle anywhere and,
+// on release, it snaps to the nearest edge (a guide on that edge shows where
+// it will land). Along the left or right edge it stands upright; along the
+// top or bottom it lies flat. Tap the handle to fold the dock down to a
+// single button and back. Edge, place along it and folded state are kept in
+// ~/.local/state/bsadik-tablet-nav.json.
 //
 // The camera button shoots the whole screen; hold it to pick a region
-// instead. The strip hides itself while the shot is taken.
+// instead. The dock hides itself while the shot is taken.
 //
 // osk-auto shows and hides it over IPC when the fold switch flips:
 //   omarchy-shell bsadik.tablet-nav show|hide
-// `apps` opens or closes the app grid while the strip is showing,
-// `collapse` folds or unfolds it, and `screenshot [mode]` takes a shot.
+// `apps` opens or closes the app grid while the dock is showing,
+// `collapse` folds or unfolds it, `screenshot [mode]` takes a shot, and
+// `dock <left|right|top|bottom>` moves it to an edge.
 Item {
   id: root
 
@@ -35,12 +40,11 @@ Item {
 
   onActiveChanged: if (!active) appsOpen = false
 
-  // Folded down to just the grip, and where the strip sits: its horizontal
-  // centre and its top edge, as fractions of the screen so a rotated screen
-  // keeps it in a sensible place. A negative top means "centred".
+  readonly property var edges: ["left", "right", "top", "bottom"]
+  readonly property string edge: edges.indexOf(saved.edge) >= 0 ? saved.edge : "right"
+  readonly property real along: Math.max(0, Math.min(1, saved.along))
+  readonly property bool horizontal: edge === "top" || edge === "bottom"
   readonly property bool collapsed: saved.collapsed
-  readonly property real posX: saved.x
-  readonly property real posY: saved.y
 
   onCollapsedChanged: if (collapsed) appsOpen = false
 
@@ -49,18 +53,18 @@ Item {
     stateFile.writeAdapter()
   }
 
-  function moveTo(x, y) {
-    saved.x = Math.max(0, Math.min(1, x))
-    saved.y = Math.max(0, Math.min(1, y))
+  function dockTo(edge, along) {
+    if (edges.indexOf(edge) < 0) return
+    saved.edge = edge
+    saved.along = Math.max(0, Math.min(1, along))
+    stateFile.writeAdapter()
   }
-
-  function savePosition() { stateFile.writeAdapter() }
 
   function screenshot(mode) {
     if (root.capturing) return
     root.appsOpen = false
     root.capturing = true
-    shot.mode = mode || "fullscreen"
+    shot.mode = mode === "region" ? "region" : "fullscreen"
     shot.running = true
   }
 
@@ -74,10 +78,14 @@ Item {
     "WhatsApp"
   ]
 
-  readonly property int buttonSize: 46
+  readonly property int buttonSize: 44
+  readonly property int glyphSize: 21
+  readonly property int edgeGap: 10
+  readonly property int dockPad: 6
+  readonly property int dockRadius: 20
+  readonly property int buttonRadius: 14
+  readonly property int handleDepth: 18
   readonly property int dragThreshold: 10
-  readonly property int glyphSize: 22
-  readonly property int edgeGap: 8
   readonly property int appColumns: 5
   readonly property int appCellWidth: 92
   readonly property int appCellHeight: 88
@@ -85,8 +93,7 @@ Item {
 
   readonly property color surface: Commons.Color.popups.background
   readonly property color ink: Commons.Color.popups.text
-  readonly property color line: Commons.Color.popups.border
-  readonly property int innerRadius: Math.max(0, Style.cornerRadius - 3)
+  readonly property color accent: Commons.Color.accent
 
   function glyph(codePoint) {
     return String.fromCodePoint(codePoint)
@@ -96,27 +103,22 @@ Item {
     return "hyprctl eval 'hl.dispatch(hl.dsp." + dispatcher + ")'"
   }
 
-  // Buttons run top to bottom; a thin rule separates each group.
+  // Buttons in order; a "sep" entry draws a thin divider between groups.
   // Icons are Material Design glyphs from the Nerd Font.
-  readonly property var groups: [
-    [
-      { icon: glyph(0xF003B), apps: true }
-    ],
-    [
-      { icon: glyph(0xF013F), command: hypr("focus({ workspace = \"m-1\" })") },
-      { icon: glyph(0xF0141), command: hypr("focus({ direction = \"l\" })") },
-      { icon: glyph(0xF0142), command: hypr("focus({ direction = \"r\" })") },
-      { icon: glyph(0xF013C), command: hypr("focus({ workspace = \"m+1\" })") }
-    ],
-    [
-      { icon: glyph(0xF0293), command: hypr("window.fullscreen({ mode = \"fullscreen\" })") },
-      { icon: glyph(0xF097B), command: "osk-toggle" },
-      { icon: glyph(0xF018D), command: hypr("workspace.toggle_special(\"qconsole\")") },
-      { icon: glyph(0xF0100), screenshot: true }
-    ],
-    [
-      { icon: glyph(0xF0156), command: hypr("window.close()"), danger: true }
-    ]
+  readonly property var items: [
+    { icon: glyph(0xF003B), apps: true },
+    { sep: true },
+    { icon: glyph(0xF013F), command: hypr("focus({ workspace = \"m-1\" })") },
+    { icon: glyph(0xF0141), command: hypr("focus({ direction = \"l\" })") },
+    { icon: glyph(0xF0142), command: hypr("focus({ direction = \"r\" })") },
+    { icon: glyph(0xF013C), command: hypr("focus({ workspace = \"m+1\" })") },
+    { sep: true },
+    { icon: glyph(0xF0293), command: hypr("window.fullscreen({ mode = \"fullscreen\" })") },
+    { icon: glyph(0xF097B), command: "osk-toggle" },
+    { icon: glyph(0xF018D), command: hypr("workspace.toggle_special(\"qconsole\")") },
+    { icon: glyph(0xF0100), screenshot: true },
+    { sep: true },
+    { icon: glyph(0xF0156), command: hypr("window.close()"), danger: true }
   ]
 
   // Pinned apps in their listed order (even ones hidden from the launcher,
@@ -171,6 +173,7 @@ Item {
     function apps(): void { if (root.active && !root.collapsed) root.appsOpen = !root.appsOpen }
     function collapse(): void { root.setCollapsed(!root.collapsed) }
     function screenshot(mode: string): void { root.screenshot(mode) }
+    function dock(edge: string): void { root.dockTo(edge, root.along) }
   }
 
   FileView {
@@ -182,12 +185,12 @@ Item {
     JsonAdapter {
       id: saved
       property bool collapsed: false
-      property real x: 1
-      property real y: -1
+      property string edge: "right"
+      property real along: 0.5
     }
   }
 
-  // Waits a beat so the strip is off screen, then shoots. The strip comes
+  // Waits a beat so the dock is off screen, then shoots. The dock comes
   // back once the capture is done (or given up on).
   Process {
     id: shot
@@ -212,7 +215,7 @@ Item {
     }
   }
 
-  component NavButton: Rectangle {
+  component NavButton: Item {
     id: button
 
     property string icon: ""
@@ -221,31 +224,32 @@ Item {
     signal tapped()
     signal held()
 
-    readonly property color tone: danger ? Commons.Color.urgent : Commons.Color.accent
+    readonly property color tone: danger ? Commons.Color.urgent : root.accent
 
-    width: root.buttonSize
-    height: root.buttonSize
-    radius: root.innerRadius
-    color: touch.pressed ? tone
-      : selected ? Qt.alpha(tone, 0.2)
-      : "transparent"
-    scale: touch.pressed ? 0.94 : 1
+    Rectangle {
+      anchors.fill: parent
+      radius: root.buttonRadius
+      color: touch.pressed ? button.tone
+        : button.selected ? Qt.alpha(button.tone, 0.18)
+        : "transparent"
+      scale: touch.pressed ? 0.92 : 1
 
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-    Behavior on scale {
-      NumberAnimation { duration: Style.duration(120); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
-    }
+      Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+      Behavior on scale {
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+      }
 
-    Text {
-      anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: button.icon
-      font.family: Style.font.family
-      font.pixelSize: root.glyphSize
-      color: touch.pressed ? root.surface
-        : button.danger ? Commons.Color.urgent
-        : button.selected ? Commons.Color.accent
-        : root.ink
+      Text {
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: button.icon
+        font.family: Style.font.family
+        font.pixelSize: root.glyphSize
+        color: touch.pressed ? root.surface
+          : button.danger ? Commons.Color.urgent
+          : button.selected ? root.accent
+          : Qt.alpha(root.ink, 0.86)
+      }
     }
 
     MouseArea {
@@ -259,9 +263,10 @@ Item {
   Variants {
     model: Quickshell.screens
 
-    // The window covers the screen so the app grid has room to open, but it
-    // only takes touches on the strip — and everywhere while the grid is open,
-    // so a tap outside dismisses it.
+    // The window covers the screen (below the bar) so the dock can sit on any
+    // edge and the app grid has room to open, but it only takes touches on
+    // the dock — and everywhere while the grid is open, so a tap outside
+    // dismisses it.
     PanelWindow {
       id: window
 
@@ -273,12 +278,12 @@ Item {
       WlrLayershell.namespace: "tablet-nav"
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-      exclusionMode: ExclusionMode.Ignore
+      exclusionMode: ExclusionMode.Normal
       exclusiveZone: 0
 
       anchors { top: true; bottom: true; left: true; right: true }
 
-      mask: Region { item: root.appsOpen ? scrim : strip }
+      mask: Region { item: root.appsOpen ? scrim : dock }
 
       Rectangle {
         id: scrim
@@ -293,182 +298,268 @@ Item {
         }
       }
 
+      // While dragging: a glowing bar on the edge the dock will snap to.
       Rectangle {
-        id: strip
+        id: guide
 
-        readonly property real maxX: Math.max(root.edgeGap, window.width - width - root.edgeGap)
-        readonly property real maxY: Math.max(root.edgeGap, window.height - height - root.edgeGap)
-        readonly property real centreX: x + width / 2
-        readonly property bool onRight: centreX > window.width / 2
+        readonly property bool alongSide: dock.target.edge === "left" || dock.target.edge === "right"
+        readonly property real span: Math.max(dock.width, dock.height)
 
-        x: Math.max(root.edgeGap, Math.min(maxX, root.posX * window.width - width / 2))
-        y: Math.max(root.edgeGap, Math.min(maxY,
-          root.posY < 0 ? (window.height - expandedHeight) / 2 : root.posY * window.height))
+        visible: opacity > 0
+        opacity: dock.dragging ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Style.duration(dock.dragging ? 160 : 120) } }
 
-        // The height it has unfolded, to centre it before it is ever moved.
-        readonly property real expandedHeight: grip.height + groupsColumn.implicitHeight + 15
-        width: column.implicitWidth + 10
-        height: column.implicitHeight + 10
-        radius: Style.cornerRadius
-        color: root.surface
-        border.width: 1
-        border.color: root.line
-        clip: true
+        width: alongSide ? 4 : span
+        height: alongSide ? span : 4
+        radius: 2
+        color: Qt.alpha(root.accent, 0.75)
 
-        Behavior on height {
-          NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+        x: dock.target.edge === "left" ? 3
+          : dock.target.edge === "right" ? window.width - width - 3
+          : Math.max(root.edgeGap, Math.min(window.width - width - root.edgeGap, dock.target.along * window.width - width / 2))
+        y: dock.target.edge === "top" ? 3
+          : dock.target.edge === "bottom" ? window.height - height - 3
+          : Math.max(root.edgeGap, Math.min(window.height - height - root.edgeGap, dock.target.along * window.height - height / 2))
+
+        Behavior on x { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+      }
+
+      Item {
+        id: dock
+
+        property bool dragging: false
+        property real dragX: 0
+        property real dragY: 0
+        property real startX: 0
+        property real startY: 0
+        property real startDockX: 0
+        property real startDockY: 0
+
+        // The edge nearest the dock's centre, and where along it.
+        readonly property var target: {
+          var cx = x + width / 2
+          var cy = y + height / 2
+          var W = window.width, H = window.height
+          var best = "left", d = cx
+          if (W - cx < d) { best = "right"; d = W - cx }
+          if (cy < d) { best = "top"; d = cy }
+          if (H - cy < d) { best = "bottom"; d = H - cy }
+          var side = best === "left" || best === "right"
+          return { edge: best, along: side ? cy / Math.max(1, H) : cx / Math.max(1, W) }
+        }
+
+        readonly property real snapX: root.edge === "left" ? root.edgeGap
+          : root.edge === "right" ? window.width - width - root.edgeGap
+          : Math.max(root.edgeGap, Math.min(window.width - width - root.edgeGap, root.along * window.width - width / 2))
+        readonly property real snapY: root.edge === "top" ? root.edgeGap
+          : root.edge === "bottom" ? window.height - height - root.edgeGap
+          : Math.max(root.edgeGap, Math.min(window.height - height - root.edgeGap, root.along * window.height - height / 2))
+
+        x: dragging ? dragX : snapX
+        y: dragging ? dragY : snapY
+        width: content.width + root.dockPad * 2
+        height: content.height + root.dockPad * 2
+
+        // Glide into place after a drag or a flip; follow the finger exactly.
+        Behavior on x {
+          enabled: !handleTouch.pressed
+          NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic }
+        }
+        Behavior on y {
+          enabled: !handleTouch.pressed
+          NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic }
+        }
+
+        scale: dragging ? 1.04 : 1
+        Behavior on scale { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+
+        RectangularShadow {
+          anchors.fill: background
+          radius: background.radius
+          offset.y: dock.dragging ? 10 : 5
+          blur: dock.dragging ? 34 : 22
+          spread: 0
+          color: Qt.alpha("black", dock.dragging ? 0.32 : 0.24)
+          Behavior on blur { NumberAnimation { duration: Style.duration(160) } }
+        }
+
+        Rectangle {
+          id: background
+          anchors.fill: parent
+          radius: Math.min(root.dockRadius, Math.min(width, height) / 2)
+          color: root.surface
+          border.width: 1
+          border.color: Qt.alpha(root.ink, 0.10)
         }
 
         // Swallow taps that land between buttons while the grid is open.
         MouseArea { anchors.fill: parent }
 
-        Column {
-          id: column
-          anchors.top: parent.top
-          anchors.topMargin: 5
-          anchors.horizontalCenter: parent.horizontalCenter
-          spacing: 5
+        Grid {
+          id: content
+          x: root.dockPad
+          y: root.dockPad
+          rows: root.horizontal ? 1 : -1
+          columns: root.horizontal ? -1 : 1
+          spacing: 3
+          horizontalItemAlignment: Grid.AlignHCenter
+          verticalItemAlignment: Grid.AlignVCenter
 
-          // Drag to move the strip, tap to fold or unfold it.
-          Rectangle {
-            id: grip
+          // Drag to move the dock, tap to fold or unfold it.
+          Item {
+            id: handle
 
-            property bool dragging: false
-            property real startX: 0
-            property real startY: 0
-            property real startStripX: 0
-            property real startStripY: 0
+            width: root.collapsed ? root.buttonSize : (root.horizontal ? root.handleDepth : root.buttonSize)
+            height: root.collapsed ? root.buttonSize : (root.horizontal ? root.buttonSize : root.handleDepth)
 
-            width: root.buttonSize
-            height: root.collapsed ? root.buttonSize : 26
-            radius: root.innerRadius
-            color: gripTouch.pressed ? Qt.alpha(Commons.Color.accent, 0.22) : "transparent"
-            Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+            Rectangle {
+              anchors.fill: parent
+              radius: root.buttonRadius
+              color: handleTouch.pressed && !dock.dragging ? Qt.alpha(root.accent, 0.18) : "transparent"
+              Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+            }
 
+            // A grab bar, like the handle on a phone's bottom sheet.
+            Rectangle {
+              visible: !root.collapsed
+              anchors.centerIn: parent
+              width: root.horizontal ? 4 : 22
+              height: root.horizontal ? 22 : 4
+              radius: 2
+              color: dock.dragging ? root.accent : Qt.alpha(root.ink, 0.32)
+              Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+            }
+
+            // Folded, the dock is a single button that opens it again.
             Text {
+              visible: root.collapsed
               anchors.centerIn: parent
               textFormat: Text.PlainText
-              // A four-way drag mark while folded, a short grab bar otherwise.
-              text: root.collapsed ? root.glyph(0xF01DD) : root.glyph(0xF01DC)
+              text: root.glyph(root.horizontal ? 0xF01D8 : 0xF01D9)
               font.family: Style.font.family
-              font.pixelSize: root.glyphSize
-              color: root.collapsed || grip.dragging ? Commons.Color.accent : Qt.alpha(root.ink, 0.6)
+              font.pixelSize: root.glyphSize + 3
+              color: root.accent
             }
 
             MouseArea {
-              id: gripTouch
+              id: handleTouch
               anchors.fill: parent
+              // A finger is wider than the bar: reach a little past it.
+              anchors.margins: -root.dockPad
               preventStealing: true
 
               onPressed: mouse => {
                 var p = mapToItem(scrim, mouse.x, mouse.y)
-                grip.startX = p.x
-                grip.startY = p.y
-                grip.startStripX = strip.x
-                grip.startStripY = strip.y
-                grip.dragging = false
+                dock.startX = p.x
+                dock.startY = p.y
+                dock.startDockX = dock.x
+                dock.startDockY = dock.y
               }
               onPositionChanged: mouse => {
                 var p = mapToItem(scrim, mouse.x, mouse.y)
-                var dx = p.x - grip.startX
-                var dy = p.y - grip.startY
-                if (!grip.dragging && Math.sqrt(dx * dx + dy * dy) < root.dragThreshold) return
-                if (!grip.dragging) {
-                  grip.dragging = true
+                var dx = p.x - dock.startX
+                var dy = p.y - dock.startY
+                if (!dock.dragging) {
+                  if (Math.sqrt(dx * dx + dy * dy) < root.dragThreshold) return
                   root.appsOpen = false
+                  dock.dragX = dock.startDockX
+                  dock.dragY = dock.startDockY
+                  dock.dragging = true
                 }
-                var nx = Math.max(root.edgeGap, Math.min(strip.maxX, grip.startStripX + dx))
-                var ny = Math.max(root.edgeGap, Math.min(strip.maxY, grip.startStripY + dy))
-                root.moveTo((nx + strip.width / 2) / window.width, ny / window.height)
+                dock.dragX = Math.max(0, Math.min(window.width - dock.width, dock.startDockX + dx))
+                dock.dragY = Math.max(0, Math.min(window.height - dock.height, dock.startDockY + dy))
               }
               onReleased: {
-                if (grip.dragging) root.savePosition()
-                else root.setCollapsed(!root.collapsed)
-                grip.dragging = false
+                if (dock.dragging) {
+                  var t = dock.target
+                  root.dockTo(t.edge, t.along)
+                  dock.dragging = false
+                } else {
+                  root.setCollapsed(!root.collapsed)
+                }
               }
               onCanceled: {
-                if (grip.dragging) root.savePosition()
-                grip.dragging = false
+                if (dock.dragging) {
+                  var t = dock.target
+                  root.dockTo(t.edge, t.along)
+                }
+                dock.dragging = false
               }
             }
           }
 
-          Column {
-           id: groupsColumn
-           visible: !root.collapsed
-           spacing: 5
+          Repeater {
+            model: root.items
 
-           Repeater {
-            model: root.groups
-
-            Column {
-              id: group
+            Item {
+              id: cell
               required property var modelData
-              required property int index
-              spacing: 5
+
+              visible: !root.collapsed
+              width: modelData.sep ? (root.horizontal ? 9 : root.buttonSize) : root.buttonSize
+              height: modelData.sep ? (root.horizontal ? root.buttonSize : 9) : root.buttonSize
 
               Rectangle {
-                visible: group.index > 0
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: root.buttonSize - 16
-                height: 1
-                color: Qt.alpha(root.ink, 0.18)
+                visible: cell.modelData.sep === true
+                anchors.centerIn: parent
+                width: root.horizontal ? 1 : 22
+                height: root.horizontal ? 22 : 1
+                color: Qt.alpha(root.ink, 0.14)
               }
 
-              Column {
-                spacing: 2
-
-                Repeater {
-                  model: group.modelData
-
-                  NavButton {
-                    required property var modelData
-                    icon: modelData.icon
-                    danger: modelData.danger === true
-                    selected: modelData.apps === true && root.appsOpen
-                    onHeld: if (modelData.screenshot === true) root.screenshot("region")
-                    onTapped: {
-                      if (modelData.apps === true) {
-                        root.appsOpen = !root.appsOpen
-                      } else if (modelData.screenshot === true) {
-                        root.screenshot("fullscreen")
-                      } else {
-                        root.appsOpen = false
-                        Util.execDetached(modelData.command)
-                      }
-                    }
+              NavButton {
+                visible: cell.modelData.sep !== true
+                anchors.fill: parent
+                icon: cell.modelData.icon || ""
+                danger: cell.modelData.danger === true
+                selected: cell.modelData.apps === true && root.appsOpen
+                onHeld: if (cell.modelData.screenshot === true) root.screenshot("region")
+                onTapped: {
+                  if (cell.modelData.apps === true) {
+                    root.appsOpen = !root.appsOpen
+                  } else if (cell.modelData.screenshot === true) {
+                    root.screenshot("fullscreen")
+                  } else {
+                    root.appsOpen = false
+                    Util.execDetached(cell.modelData.command)
                   }
                 }
               }
             }
-           }
           }
         }
       }
 
-      Rectangle {
+      Item {
         id: drawer
 
         readonly property int pad: 12
         readonly property int rows: Math.max(1, Math.ceil(grid.count / root.appColumns))
+        readonly property real dockCX: dock.snapX + dock.width / 2
+        readonly property real dockCY: dock.snapY + dock.height / 2
 
-        // Opens beside the strip, on whichever side has the room.
-        x: strip.onRight ? strip.x - width - root.edgeGap : strip.x + strip.width + root.edgeGap
-        y: Math.max(root.edgeGap, Math.min(parent.height - height - root.edgeGap,
-          strip.y + strip.height / 2 - height / 2))
         width: root.appColumns * root.appCellWidth + pad * 2
         // Whole rows only, so the last visible row is never cut in half.
-        readonly property int fitRows: Math.max(1, Math.floor((parent.height - root.edgeGap * 8 - pad * 2) / root.appCellHeight))
+        readonly property int roomY: root.horizontal ? parent.height - dock.height - root.edgeGap * 4 : parent.height - root.edgeGap * 4
+        readonly property int fitRows: Math.max(1, Math.floor((roomY - pad * 2) / root.appCellHeight))
         height: Math.min(rows, fitRows) * root.appCellHeight + pad * 2
-        radius: Style.cornerRadius
-        color: root.surface
-        border.width: 1
-        border.color: root.line
+
+        // Opens beside the dock, away from its edge.
+        x: root.edge === "right" ? dock.snapX - width - root.edgeGap
+          : root.edge === "left" ? dock.snapX + dock.width + root.edgeGap
+          : Math.max(root.edgeGap, Math.min(parent.width - width - root.edgeGap, dockCX - width / 2))
+        y: root.edge === "bottom" ? dock.snapY - height - root.edgeGap
+          : root.edge === "top" ? dock.snapY + dock.height + root.edgeGap
+          : Math.max(root.edgeGap, Math.min(parent.height - height - root.edgeGap, dockCY - height / 2))
 
         visible: opacity > 0
         opacity: root.appsOpen ? 1 : 0
         scale: root.appsOpen ? 1 : 0.97
-        transformOrigin: strip.onRight ? Item.Right : Item.Left
+        transformOrigin: root.edge === "right" ? Item.Right
+          : root.edge === "left" ? Item.Left
+          : root.edge === "top" ? Item.Top
+          : Item.Bottom
         Behavior on opacity {
           NumberAnimation { duration: Style.duration(root.appsOpen ? 180 : 120); easing.type: Easing.OutCubic }
         }
@@ -478,6 +569,24 @@ Item {
             easing.type: Easing.Bezier
             easing.bezierCurve: Style.easeOut
           }
+        }
+
+        RectangularShadow {
+          anchors.fill: drawerBackground
+          radius: drawerBackground.radius
+          offset.y: 8
+          blur: 30
+          spread: 0
+          color: Qt.alpha("black", 0.26)
+        }
+
+        Rectangle {
+          id: drawerBackground
+          anchors.fill: parent
+          radius: root.dockRadius
+          color: root.surface
+          border.width: 1
+          border.color: Qt.alpha(root.ink, 0.10)
         }
 
         // Taps on the padding should not fall through to the scrim.
@@ -500,7 +609,7 @@ Item {
           }
 
           delegate: Item {
-            id: cell
+            id: appCell
             required property var modelData
 
             width: root.appCellWidth
@@ -508,10 +617,10 @@ Item {
 
             Rectangle {
               anchors.fill: parent
-              anchors.margins: 2
-              radius: root.innerRadius
-              color: tap.pressed ? Qt.alpha(Commons.Color.accent, 0.22) : "transparent"
-              scale: tap.pressed ? 0.96 : 1
+              anchors.margins: 3
+              radius: root.buttonRadius
+              color: tap.pressed ? Qt.alpha(root.accent, 0.2) : "transparent"
+              scale: tap.pressed ? 0.95 : 1
               Behavior on scale {
                 NumberAnimation { duration: Style.duration(120); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
               }
@@ -530,13 +639,13 @@ Item {
                   fillMode: Image.PreserveAspectFit
                   asynchronous: true
                   smooth: true
-                  source: root.iconSource(cell.modelData.icon)
+                  source: root.iconSource(appCell.modelData.icon)
                 }
 
                 Text {
                   width: parent.width
                   textFormat: Text.PlainText
-                  text: String(cell.modelData.name || cell.modelData.id)
+                  text: String(appCell.modelData.name || appCell.modelData.id)
                   horizontalAlignment: Text.AlignHCenter
                   elide: Text.ElideRight
                   maximumLineCount: 1
@@ -550,7 +659,7 @@ Item {
             MouseArea {
               id: tap
               anchors.fill: parent
-              onClicked: root.launch(cell.modelData)
+              onClicked: root.launch(appCell.modelData)
             }
           }
         }

@@ -48,10 +48,11 @@ copied into `home/` once by hand.
 - `shell.json`: bar on top with no background, widget order, world-clock
   cities, dock pins, idle timings (screensaver 150s, lock 300s), enabled plugins.
 - `plugins/bsadik.osk`: bar button that shows or hides the on-screen keyboard.
-- `plugins/bsadik.tablet-nav`: touch navigation strip shown in tablet mode.
-  Drag its grip to move it, tap the grip to fold it away, and use the camera
-  button for a screenshot (hold it to pick a region). Position and folded
-  state live in `~/.local/state/bsadik-tablet-nav.json`.
+- `plugins/bsadik.tablet-nav`: floating touch dock shown in tablet mode.
+  Drag its handle and it snaps to the nearest screen edge (upright on the
+  sides, flat along the top or bottom); tap the handle to fold it to one
+  button. The camera button takes a screenshot (hold it to pick a region).
+  Edge, position and folded state live in `~/.local/state/bsadik-tablet-nav.json`.
 - `plugins/bsadik.monitor`: clone of the Display panel with an added Windows
   tab (layouts, column width, gaps, border, corners, dimming) and its
   `wm-settings` helper.
