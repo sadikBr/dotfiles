@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Multi-finger swipes on the touchscreen, for tablet mode.
 
-  three fingers, left / right   previous / next workspace
+  three fingers, left / right   next / previous workspace
   two fingers, any direction    focus the next window the other way,
                                 as if dragging the windows along
 
@@ -33,9 +33,10 @@ import time
 # What each swipe does, as Hyprland dispatchers. "left" means the fingers
 # moved left. Edit to taste; a missing entry does nothing.
 ACTIONS = {
+    # Three fingers too: swipe left to bring in the next workspace.
     3: {
-        "left": 'focus({ workspace = "m-1" })',
-        "right": 'focus({ workspace = "m+1" })',
+        "left": 'focus({ workspace = "m+1" })',
+        "right": 'focus({ workspace = "m-1" })',
     },
     # Two fingers move like dragging the windows: swipe left to bring in
     # the window on the right.
