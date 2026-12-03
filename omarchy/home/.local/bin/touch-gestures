@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Multi-finger swipes on the touchscreen, for tablet mode.
 
-  three fingers, left / right   next / previous workspace
-  two fingers, any direction    focus the next window the other way,
+  three fingers, any direction  focus the next window the other way,
                                 as if dragging the windows along
+  four fingers, left / right    next / previous workspace
+
+Two fingers are left to apps: they pinch to zoom, pan and scroll, and the
+touches can't be kept from them, so any two-finger swipe would fight them.
 
 Hyprland's own gestures only cover the touchpad, so this reads the touch-
 screen directly (no extra packages). The touches still reach the app under
 them; a swipe only counts when every finger moves the same way, quickly and
-far enough, so pinching, zooming and slow two-finger scrolling are left alone.
+far enough, so pinching and twisting are left alone.
 Directions follow the screen as tablet-rotate turns it.
 
 Reading the touchscreen needs the udev rule 72-touchscreen-uaccess.rules
@@ -33,25 +36,26 @@ import time
 # What each swipe does, as Hyprland dispatchers. "left" means the fingers
 # moved left. Edit to taste; a missing entry does nothing.
 ACTIONS = {
-    # Three fingers too: swipe left to bring in the next workspace.
+    # Three fingers move between windows, like dragging them: swipe left to
+    # bring in the window on the right.
     3: {
-        "left": 'focus({ workspace = "m+1" })',
-        "right": 'focus({ workspace = "m-1" })',
-    },
-    # Two fingers move like dragging the windows: swipe left to bring in
-    # the window on the right.
-    2: {
         "left": 'focus({ direction = "r" })',
         "right": 'focus({ direction = "l" })',
         "up": 'focus({ direction = "d" })',
         "down": 'focus({ direction = "u" })',
     },
+    # Four fingers move between workspaces the same way: swipe left to bring
+    # in the next workspace.
+    4: {
+        "left": 'focus({ workspace = "m+1" })',
+        "right": 'focus({ workspace = "m-1" })',
+    },
 }
 
 # How far the fingers must travel, as a share of the screen's width or height
 # in the swipe's direction, and how quickly the swipe must be done.
-MIN_TRAVEL = {2: 0.14, 3: 0.10}
-MAX_SECONDS = {2: 0.6, 3: 0.9}
+MIN_TRAVEL = {3: 0.10, 4: 0.10}
+MAX_SECONDS = {3: 0.9, 4: 0.9}
 # Travel along the swipe must be this many times the travel across it.
 DOMINANCE = 1.8
 # Each finger must move with the group, not against it (cosine).
