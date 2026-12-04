@@ -125,6 +125,16 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   reads the touchscreen through
   `system/etc/udev/rules.d/72-touchscreen-uaccess.rules`, which `install.sh`
   installs with sudo.
+- `home/.local/bin/omarchy-intellij-theme` and
+  `home/.config/omarchy/hooks/theme-set.d/20-intellij`: IntelliJ IDEA follows
+  the Omarchy theme. On every theme change the hook builds an "Omarchy" theme
+  plugin (interface on Islands Dark/Light plus a matching editor, console and
+  diff scheme) from the theme's `colors.toml` and installs it into
+  `~/.local/share/JetBrains/<IDE>/omarchy-theme/`. IntelliJ only loads themes
+  at startup, so a running IDE shows a "restart to apply" notification. To
+  select it the first time, quit IntelliJ and run
+  `omarchy-intellij-theme --select` (or pick **Omarchy** under Settings →
+  Appearance). The older hand-made theme stays in `../intellij/themes/`.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from

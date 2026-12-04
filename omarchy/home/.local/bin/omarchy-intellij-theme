@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Make IntelliJ IDEA follow the current Omarchy theme.
+
+Builds an "Omarchy" theme plugin (interface theme + editor color scheme) from
+~/.local/state/omarchy/current/theme/colors.toml and installs it into every
+IntelliJ IDEA config found under ~/.local/share/JetBrains. Runs from the
+theme-set hook (~/.config/omarchy/hooks/theme-set.d/20-intellij).
+
+IntelliJ only loads theme plugins at startup, so a running IDE picks up the new
+colors the next time it starts; a notification says so.
+
+  omarchy-intellij-theme           build and install for the current theme
+  omarchy-intellij-theme --select  also make Omarchy the selected theme
+                                   (only when IntelliJ is not running, since a
+                                   running IDE rewrites its settings on exit)
+"""
+import json
+import subprocess
+import sys
+import time
+import tomllib
+from io import BytesIO
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+HOME = Path.home()
+COLORS = HOME / ".local/state/omarchy/current/theme/colors.toml"
+THEME_NAME_FILE = HOME / ".local/state/omarchy/current/theme.name"
+PLUGINS_ROOT = HOME / ".local/share/JetBrains"
+CONFIG_ROOT = HOME / ".config/JetBrains"
+PRODUCTS = ("IdeaIC", "IntelliJIdea", "IdeaIU")
+THEME_ID = "dcc8e90e-fcbb-498c-91fa-8e16c42b7da1"
+PLUGIN_DIR = "omarchy-theme"
+NAME = "Omarchy"
+
+
+def rgb(hex_):
+    hex_ = hex_.lstrip("#")
+    return tuple(int(hex_[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t):
+    """Blend colour a toward b by t (0..1)."""
+    ca, cb = rgb(a), rgb(b)
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(ca, cb))
+
+
+def palette(c):
+    bg, fg = c["background"], c["foreground"]
+    light = c.get("mode", "dark") == "light"
+    get = lambda k, d: c.get(k) or d
+    p = {
+        "background": bg,
+        "sidebar": get("dark_background", mix(bg, "#000000", 0.15)),
+        "raised": get("lighter_background", mix(bg, fg, 0.06)),
+        "selection": get("selection", mix(bg, c["accent"], 0.3)),
+        "foreground": fg,
+        "bright": get("bright_foreground", fg),
+        "comment": get("dark_foreground", mix(fg, bg, 0.45)),
+        "accent": c["accent"],
+        "blue": get("blue", c["accent"]),
+        "blueBright": get("bright_blue", c.get("blue", c["accent"])),
+        "magenta": get("magenta", c["accent"]),
+        "magentaBright": get("bright_magenta", c.get("magenta", c["accent"])),
+        "cyan": get("cyan", c["accent"]),
+        "cyanBright": get("bright_cyan", c.get("cyan", c["accent"])),
+        "green": c["green"],
+        "greenBright": get("bright_green", c["green"]),
+        "yellow": c["yellow"],
+        "yellowBright": get("bright_yellow", c["yellow"]),
+        "orange": get("orange", c["yellow"]),
+        "red": c["red"],
+        "redBright": get("bright_red", c["red"]),
+    }
+    p["surface"] = mix(p["background"], p["raised"], 0.5)
+    p["hover"] = mix(p["raised"], fg, 0.08)
+    p["border"] = mix(p["raised"], fg, 0.14)
+    p["muted"] = mix(fg, bg, 0.25)
+    p["indent"] = mix(bg, fg, 0.1)
+    p["whitespace"] = mix(bg, fg, 0.3)
+    p["writeSearch"] = mix(bg, p["magenta"], 0.25)
+    for k in ("green", "red", "blue", "magenta"):
+        p[f"{k}Diff"] = mix(bg, p[k], 0.16 if not light else 0.2)
+    p["black"] = p["raised"]
+    return p, light
+
+
+def theme_json(p, light):
+    alpha = lambda k, a: p[k] + a
+    return {
+        "name": NAME,
+        "dark": not light,
+        "author": "Omarchy",
+        "parentTheme": "Islands Light" if light else "Islands Dark",
+        "editorScheme": "/themes/omarchy.xml",
+        "colors": {k: v for k, v in p.items()},
+        "ui": {
+            "*": {
+                "background": "background",
+                "foreground": "foreground",
+                "selectionBackground": "selection",
+                "selectionForeground": "bright",
+                "selectionInactiveBackground": "hover",
+                "borderColor": "border",
+                "separatorColor": "border",
+                "disabledForeground": "comment",
+                "infoForeground": "muted",
+            },
+            "MainWindow.background": "raised",
+            "Panel.background": "background",
+            "Editor.background": "background",
+            "Editor.foreground": "foreground",
+            "EditorTabs.background": "background",
+            "EditorTabs.underlinedTabBackground": "hover",
+            "EditorTabs.inactiveUnderlinedTabBackground": "surface",
+            "EditorTabs.underlinedBorderColor": "accent",
+            "EditorTabs.inactiveUnderlinedTabBorderColor": "border",
+            "EditorTabs.selectedForeground": "bright",
+            "ToolWindow.background": "background",
+            "ToolWindow.Header.background": "background",
+            "ToolWindow.Header.inactiveBackground": "background",
+            "ToolWindow.Stripe.background": "raised",
+            "ToolWindow.Stripe.borderColor": "#00000000",
+            "ToolWindow.Button.selectedBackground": "selection",
+            "MainToolbar.background": "raised",
+            "MainToolbar.borderColor": "#00000000",
+            "StatusBar.background": "raised",
+            "StatusBar.borderColor": "#00000000",
+            "Island.borderColor": "background",
+            "Tree.background": "sidebar",
+            "Tree.foreground": "foreground",
+            "Tree.selectionBackground": "selection",
+            "Tree.selectionForeground": "bright",
+            "Tree.selectionInactiveBackground": "hover",
+            "List.background": "surface",
+            "Table.background": "surface",
+            "Table.stripeColor": "raised",
+            "TextField.background": "surface",
+            "TextField.foreground": "foreground",
+            "TextField.selectionBackground": "selection",
+            "TextArea.background": "surface",
+            "PasswordField.background": "surface",
+            "ComboBox.background": "surface",
+            "ComboBox.selectionBackground": "selection",
+            "PopupMenu.background": "raised",
+            "Popup.background": "raised",
+            "Menu.background": "raised",
+            "MenuItem.background": "raised",
+            "MenuItem.selectionBackground": "selection",
+            "MenuItem.selectionForeground": "bright",
+            "Button.startBackground": "hover",
+            "Button.endBackground": "hover",
+            "Button.foreground": "foreground",
+            "Button.default.startBackground": "accent",
+            "Button.default.endBackground": "accent",
+            "Button.default.foreground": "background",
+            "Button.default.focusColor": "accent",
+            "Component.focusColor": "accent",
+            "Component.focusedBorderColor": "accent",
+            "Component.borderColor": "border",
+            "Component.errorFocusColor": "red",
+            "Component.warningFocusColor": "yellow",
+            "Link.activeForeground": "blue",
+            "Link.hoverForeground": "blueBright",
+            "Link.pressedForeground": "accent",
+            "Link.visitedForeground": "magenta",
+            "ScrollBar.thumbColor": alpha("whitespace", "80"),
+            "ScrollBar.hoverThumbColor": alpha("comment", "B0"),
+            "CompletionPopup.selectionBackground": "selection",
+            "CompletionPopup.matchForeground": "accent",
+            "ProgressBar.progressColor": "accent",
+            "SearchMatch.startBackground": "selection",
+            "SearchMatch.endBackground": "selection",
+        },
+    }
+
+
+def scheme_xml(p, light):
+    h = lambda k: p[k].lstrip("#").upper()
+    colors = {
+        "CARET_ROW_COLOR": "surface", "CARET_COLOR": "accent",
+        "SELECTION_BACKGROUND": "selection", "SELECTION_FOREGROUND": "bright",
+        "LINE_NUMBERS_COLOR": "comment", "LINE_NUMBER_ON_CARET_ROW_COLOR": "accent",
+        "GUTTER_BACKGROUND": "background", "INDENT_GUIDE": "indent",
+        "SELECTED_INDENT_GUIDE": "whitespace", "RIGHT_MARGIN_COLOR": "indent",
+        "CONSOLE_BACKGROUND_KEY": "sidebar", "FILESTATUS_ADDED": "green",
+        "FILESTATUS_MODIFIED": "blue", "FILESTATUS_DELETED": "red",
+        "FILESTATUS_MERGED": "magenta", "FILESTATUS_UNKNOWN": "yellow",
+        "ADDED_LINES_COLOR": "green", "MODIFIED_LINES_COLOR": "blue",
+        "DELETED_LINES_COLOR": "red", "WHITESPACES": "whitespace",
+        "TEARLINE_COLOR": "selection",
+    }
+    fg = {
+        "DEFAULT_KEYWORD": "magenta", "DEFAULT_STRING": "green",
+        "DEFAULT_NUMBER": "orange", "DEFAULT_LINE_COMMENT": "comment",
+        "DEFAULT_BLOCK_COMMENT": "comment", "DEFAULT_DOC_COMMENT": "comment",
+        "DEFAULT_DOC_COMMENT_TAG": "cyan", "DEFAULT_FUNCTION_DECLARATION": "blue",
+        "DEFAULT_FUNCTION_CALL": "blue", "DEFAULT_CLASS_NAME": "yellow",
+        "DEFAULT_INTERFACE_NAME": "yellow", "DEFAULT_CONSTANT": "orange",
+        "DEFAULT_STATIC_FIELD": "cyan", "DEFAULT_INSTANCE_FIELD": "cyan",
+        "DEFAULT_PARAMETER": "foreground", "DEFAULT_LOCAL_VARIABLE": "foreground",
+        "DEFAULT_OPERATION_SIGN": "cyan", "DEFAULT_BRACES": "foreground",
+        "DEFAULT_BRACKETS": "foreground", "DEFAULT_PARENTHS": "foreground",
+        "DEFAULT_SEMICOLON": "muted", "DEFAULT_COMMA": "muted",
+        "DEFAULT_DOT": "muted", "DEFAULT_TAG": "blue",
+        "DEFAULT_ATTRIBUTE": "magentaBright", "DEFAULT_ENTITY": "cyan",
+        "DEFAULT_METADATA": "magentaBright", "DEFAULT_VALID_STRING_ESCAPE": "cyan",
+        "DEFAULT_INVALID_STRING_ESCAPE": "red",
+        "CONSOLE_NORMAL_OUTPUT": "foreground", "CONSOLE_ERROR_OUTPUT": "red",
+        "CONSOLE_SYSTEM_OUTPUT": "muted", "CONSOLE_USER_INPUT": "cyan",
+        "CONSOLE_BLACK_OUTPUT": "black", "CONSOLE_RED_OUTPUT": "red",
+        "CONSOLE_GREEN_OUTPUT": "green", "CONSOLE_YELLOW_OUTPUT": "yellow",
+        "CONSOLE_BLUE_OUTPUT": "blue", "CONSOLE_MAGENTA_OUTPUT": "magenta",
+        "CONSOLE_CYAN_OUTPUT": "cyan", "CONSOLE_GRAY_OUTPUT": "foreground",
+        "CONSOLE_DARKGRAY_OUTPUT": "comment",
+        "CONSOLE_RED_BRIGHT_OUTPUT": "redBright",
+        "CONSOLE_GREEN_BRIGHT_OUTPUT": "greenBright",
+        "CONSOLE_YELLOW_BRIGHT_OUTPUT": "yellowBright",
+        "CONSOLE_BLUE_BRIGHT_OUTPUT": "blueBright",
+        "CONSOLE_MAGENTA_BRIGHT_OUTPUT": "magentaBright",
+        "CONSOLE_CYAN_BRIGHT_OUTPUT": "cyanBright",
+        "CONSOLE_WHITE_OUTPUT": "bright", "UNUSED_SYMBOL": "comment",
+    }
+    java = {
+        "KEYWORD": "KEYWORD", "STRING": "STRING", "NUMBER": "NUMBER",
+        "LINE_COMMENT": "LINE_COMMENT", "BLOCK_COMMENT": "BLOCK_COMMENT",
+        "DOC_COMMENT": "DOC_COMMENT", "CLASS": "CLASS_NAME",
+        "INTERFACE": "INTERFACE_NAME", "METHOD_DECLARATION": "FUNCTION_DECLARATION",
+        "METHOD_CALL": "FUNCTION_CALL", "STATIC_FIELD": "STATIC_FIELD",
+        "INSTANCE_FIELD": "INSTANCE_FIELD", "LOCAL_VARIABLE": "LOCAL_VARIABLE",
+        "PARAMETER": "PARAMETER", "OPERATION_SIGN": "OPERATION_SIGN",
+    }
+    # name -> (foreground, background, effect colour, effect type)
+    special = {
+        "TEXT": ("foreground", "background", None, None),
+        "DIFF_INSERTED": (None, "greenDiff", "green", None),
+        "DIFF_DELETED": (None, "redDiff", "red", None),
+        "DIFF_MODIFIED": (None, "blueDiff", "blue", None),
+        "DIFF_CONFLICT": (None, "magentaDiff", "magenta", None),
+        "ERRORS_ATTRIBUTES": (None, None, "red", 2),
+        "WARNING_ATTRIBUTES": (None, None, "yellow", 2),
+        "WEAK_WARNING_ATTRIBUTES": (None, None, "magentaBright", 2),
+        "DEPRECATED_ATTRIBUTES": (None, None, "muted", 3),
+        "MATCHED_BRACE_ATTRIBUTES": ("cyan", "hover", None, None),
+        "SEARCH_RESULT_ATTRIBUTES": (None, "selection", None, None),
+        "WRITE_SEARCH_RESULT_ATTRIBUTES": (None, "writeSearch", None, None),
+        "FOLDED_TEXT_ATTRIBUTES": ("muted", "surface", None, None),
+        "HYPERLINK_ATTRIBUTES": ("blue", None, "blue", 1),
+    }
+    out = ["<?xml version='1.0' encoding='utf-8'?>",
+           f'<scheme name="{NAME}" version="142" parent_scheme="{"Default" if light else "Darcula"}">',
+           "  <colors>"]
+    out += [f'    <option name="{k}" value="{h(v)}" />' for k, v in colors.items()]
+    out += ["  </colors>", "  <attributes>"]
+
+    def attr(name, f=None, b=None, e=None, t=None):
+        out.append(f'    <option name="{name}">')
+        out.append("      <value>")
+        if f: out.append(f'        <option name="FOREGROUND" value="{h(f)}" />')
+        if b: out.append(f'        <option name="BACKGROUND" value="{h(b)}" />')
+        if e: out.append(f'        <option name="EFFECT_COLOR" value="{h(e)}" />')
+        if t: out.append(f'        <option name="EFFECT_TYPE" value="{t}" />')
+        out.append("      </value>")
+        out.append("    </option>")
+
+    for name, role in fg.items():
+        attr(name, role)
+    for name, spec in special.items():
+        attr(name, *spec)
+    for j, d in java.items():
+        out.append(f'    <option name="JAVA_{j}" baseAttributes="DEFAULT_{d}" />')
+    out += ["  </attributes>", "</scheme>", ""]
+    return "\n".join(out)
+
+
+def plugin_xml(theme_label):
+    version = time.strftime("1.%Y%m%d.%H%M%S")
+    return f"""<?xml version='1.0' encoding='utf-8'?>
+<idea-plugin>
+    <id>dev.bsadik.omarchy-theme</id>
+    <name>{NAME} Theme</name>
+    <version>{version}</version>
+    <vendor>Brahim Sadik</vendor>
+    <description>Generated from the current Omarchy theme ({theme_label}) by omarchy-intellij-theme.</description>
+    <depends>com.intellij.modules.platform</depends>
+    <idea-version since-build="253" />
+    <extensions defaultExtensionNs="com.intellij">
+        <themeProvider id="{THEME_ID}" path="/themes/omarchy.theme.json" />
+    </extensions>
+</idea-plugin>
+"""
+
+
+def jar(files):
+    buf = BytesIO()
+    with ZipFile(buf, "w", ZIP_DEFLATED) as z:
+        for name, data in files:
+            info = ZipInfo(name, date_time=time.localtime()[:6])
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, data)
+    return buf.getvalue()
+
+
+def idea_running():
+    return subprocess.run(["pgrep", "-f", "/idea/bin/idea|idea.sh|com.intellij.idea.Main"],
+                          capture_output=True).returncode == 0
+
+
+def select(config_dir):
+    opts = config_dir / "options"
+    opts.mkdir(parents=True, exist_ok=True)
+    (opts / "laf.xml").write_text(
+        '<application>\n  <component name="LafManager" autodetect="false">\n'
+        f'    <laf themeId="{THEME_ID}" />\n  </component>\n</application>\n')
+    (opts / "colors.scheme.xml").write_text(
+        '<application>\n  <component name="EditorColorsManagerImpl">\n'
+        f'    <global_color_scheme name="{NAME}" />\n  </component>\n</application>\n')
+
+
+def main():
+    colors = tomllib.loads(COLORS.read_text())
+    theme_label = THEME_NAME_FILE.read_text().strip() if THEME_NAME_FILE.exists() else "?"
+    p, light = palette(colors)
+    data = jar([
+        ("META-INF/plugin.xml", plugin_xml(theme_label).encode()),
+        ("themes/omarchy.theme.json", json.dumps(theme_json(p, light), indent=2).encode()),
+        ("themes/omarchy.xml", scheme_xml(p, light).encode()),
+    ])
+
+    configs = sorted(d for d in CONFIG_ROOT.glob("*") if d.is_dir() and d.name.startswith(PRODUCTS))
+    if not configs:
+        print("no IntelliJ IDEA config found under ~/.config/JetBrains", file=sys.stderr)
+        return 0
+    for cfg in configs:
+        lib = PLUGINS_ROOT / cfg.name / PLUGIN_DIR / "lib"
+        lib.mkdir(parents=True, exist_ok=True)
+        tmp = lib / ".omarchy-theme.jar.tmp"
+        tmp.write_bytes(data)
+        tmp.replace(lib / "omarchy-theme.jar")
+        print(f"installed {lib / 'omarchy-theme.jar'}")
+
+    running = idea_running()
+    if "--select" in sys.argv:
+        if running:
+            print("IntelliJ is running: quit it and run again with --select", file=sys.stderr)
+            return 1
+        for cfg in configs:
+            select(cfg)
+            print(f"selected {NAME} in {cfg.name}")
+    elif running:
+        subprocess.run(["notify-send", "-a", "IntelliJ IDEA", "-i", "idea",
+                        "IntelliJ theme updated", "Restart IntelliJ IDEA to apply the new Omarchy colors."],
+                       capture_output=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
