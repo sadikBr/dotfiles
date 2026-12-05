@@ -57,12 +57,6 @@ Panel {
     return Model.NAMES[svc.next.prayer] + " " + Model.shortCountdown(svc.untilNext)
   }
 
-  TextMetrics {
-    id: labelMetrics
-    font.family: root.fontFamily
-    font.pixelSize: Style.bar.iconFont
-    text: root.barLabel.replace(/[0-9]/g, "0")
-  }
 
   BarIconButton {
     id: button
@@ -70,7 +64,8 @@ Panel {
     bar: root.bar
     text: root.ready && root.svc.playing ? Model.Icons.volume : Model.Icons.mosque
     labelText: vertical ? "" : root.barLabel
-    slotSize: Style.bar.iconSlot + (labelText !== "" ? Math.ceil(labelMetrics.advanceWidth) + Style.space(6) : 0)
+    // BarIconButton widens itself for the label since Omarchy 4.6.
+    slotSize: Style.bar.iconSlot
     active: root.ready && root.svc.playing
     tooltipText: !root.ready ? "Prayer times"
       : root.svc.playing ? "Adhan playing · click to stop"

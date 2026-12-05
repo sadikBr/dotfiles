@@ -103,13 +103,6 @@ Panel {
     return ""
   }
 
-  TextMetrics {
-    id: labelMetrics
-    font.family: root.fontFamily
-    font.pixelSize: Style.bar.iconFont
-    // Size for the digits' shape, not their value, so the slot doesn't jitter.
-    text: root.barLabel.replace(/[0-9]/g, "0")
-  }
 
   BarIconButton {
     id: button
@@ -117,8 +110,8 @@ Panel {
     bar: root.bar
     text: root.barIcon
     labelText: vertical ? "" : root.barLabel
-    // Widen the slot for the countdown so neighbours make room for it.
-    slotSize: Style.bar.iconSlot + (labelText !== "" ? Math.ceil(labelMetrics.advanceWidth) + Style.space(6) : 0)
+    // BarIconButton widens itself for the label since Omarchy 4.6.
+    slotSize: Style.bar.iconSlot
     active: root.ready && root.svc.anyRinging
     tooltipText: root.ready && root.pomo.active
       ? root.phaseName + " · " + Model.clock(root.svc.pomoRemainingMs, true) : "Focus"
