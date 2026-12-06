@@ -55,7 +55,10 @@ copied into `home/` once by hand.
   Edge, position and folded state live in `~/.local/state/bsadik-tablet-nav.json`.
 - `plugins/bsadik.monitor`: clone of the Display panel with an added Windows
   tab (layouts, column width, gaps, border, corners, dimming) and its
-  `wm-settings` helper.
+  `wm-settings` helper. Rebased on Omarchy 4.6.0's panel (display picker,
+  resolution, refresh rate, layout map, mirror/extend). Clones don't follow
+  upstream: after an Omarchy update, diff against
+  `/usr/share/omarchy/shell/plugins/panels/monitor/` and port changes.
 - `plugins/bsadik.omacast-button`: the top-left logo button, opening omacast
   instead of the Omarchy menu.
 - `plugins/bsadik.keyboard-layout`: clone of the layout indicator with a bold
