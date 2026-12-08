@@ -52,12 +52,24 @@ Panel {
   // The theme Omarchy has applied, as its folder name ("azure-dark").
   property string currentTheme: ""
   property bool themeLoaded: false
+  // A switch this widget asked for that hasn't landed yet, and the one to make
+  // after it when another was asked for meanwhile. Switches run one at a time:
+  // two at once finish in no particular order.
+  property string wantedTheme: ""
+  property string queuedTheme: ""
+  // What the bar and the panel show: the theme on its way, else the one on.
+  readonly property string shownTheme: wantedTheme !== "" ? wantedTheme : currentTheme
   // The stretch of the schedule already acted on (see Model.periodKey). Kept
   // in a file so a manual choice survives shell restarts and is shared by the
   // copies of this widget on other monitors.
   property string handled: ""
   property bool stateLoaded: false
   property bool nightlight: false
+  property bool nightlightKnown: false
+  // Whether the night light was last left on, kept with the state so it can be
+  // put back after a reboot (hyprsunset starts neutral). Null until known.
+  property var savedNightlight: null
+  property bool nightlightRestored: false
   property var themes: []
   // Home, from the first World Clock city that has coordinates; null if none.
   property var location: null
@@ -73,12 +85,13 @@ Panel {
   property int minutesLeft: 0
 
   readonly property string home: Quickshell.env("HOME")
+  readonly property string switchScript: decodeURIComponent(String(Qt.resolvedUrl("switch-theme.sh")).replace(/^file:\/\//, ""))
   readonly property string configPath: home + "/.config/omarchy/auto-theme.json"
   readonly property string stateDir: home + "/.local/state/omarchy"
   readonly property string statePath: stateDir + "/auto-theme.json"
 
-  readonly property bool showsDark: currentTheme === darkTheme
-  readonly property bool showsLight: currentTheme === lightTheme
+  readonly property bool showsDark: shownTheme === darkTheme
+  readonly property bool showsLight: shownTheme === lightTheme
   readonly property var lightChoices: Model.themeChoices(themes, "light", lightTheme)
   readonly property var darkChoices: Model.themeChoices(themes, "dark", darkTheme)
   // Minutes each press of a time stepper moves it.
@@ -110,7 +123,7 @@ Panel {
 
   // Left/right on a row.
   function adjust(row, direction) {
-    if (row === "now") applyTheme(direction > 0 ? darkTheme : lightTheme)
+    if (row === "now") switchByHand(direction > 0 ? darkTheme : lightTheme)
     else if (row === "lightAt") stepStart("light", direction)
     else if (row === "darkAt") stepStart("dark", direction)
     else if (row === "lightTheme") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
@@ -139,19 +152,18 @@ Panel {
     return copies.length === 0 || copies[0] === root
   }
 
-  function writeFile(path, json) {
-    if (!bar) return
-    var directory = path.substring(0, path.lastIndexOf("/"))
-    bar.run("mkdir -p " + Util.shellQuote(directory) + " && printf %s " + Util.shellQuote(json)
-      + " > " + Util.shellQuote(path))
-  }
-
+  // Both files are written whole and swapped into place, so a reader never
+  // sees half of one.
   function saveState() {
-    writeFile(statePath, JSON.stringify({ handled: root.handled }))
+    // Before the file is read, writing it would drop what it holds.
+    if (!stateLoaded) return
+    var data = { handled: root.handled }
+    if (root.savedNightlight !== null) data.nightlight = root.savedNightlight
+    stateFile.setText(JSON.stringify(data) + "\n")
   }
 
   function saveConfig() {
-    writeFile(configPath, JSON.stringify({
+    configFile.setText(JSON.stringify({
       auto: root.auto,
       lightAt: Model.formatTime(root.lightAt),
       darkAt: Model.formatTime(root.darkAt),
@@ -170,11 +182,47 @@ Panel {
   function edited() { settle.restart() }
 
   function applyTheme(name) {
-    if (!bar || !Model.isThemeName(name) || name === currentTheme) return
-    // Assume it lands, so a second tick before Omarchy reports back doesn't
-    // start the switch again.
-    currentTheme = name
-    bar.run("omarchy theme set " + Util.shellQuote(name))
+    if (!Model.isThemeName(name) || name === shownTheme) return
+    wantedTheme = name
+    if (switcher.running) queuedTheme = name
+    else startSwitch(name)
+  }
+
+  function startSwitch(name) {
+    switcher.target = name
+    switcher.command = ["env", "-u", "MALLOC_CONF", "bash", "-l", root.switchScript, name]
+    switcher.running = true
+  }
+
+  function switchFinished(name, ok) {
+    // Omarchy wrote theme.name before returning; take it now rather than wait
+    // for the file watcher, so the icon doesn't flick back for a moment.
+    if (ok) currentTheme = name
+    var next = queuedTheme
+    queuedTheme = ""
+    if (next !== "" && next !== currentTheme) {
+      startSwitch(next)
+      return
+    }
+    // A theme picked in the panel for the half showing waits for the pick
+    // to settle; keep showing it meanwhile.
+    wantedTheme = pendingTheme
+    themeFile.reload()
+  }
+
+  // A switch made by hand holds until the schedule's next switch, even when
+  // the schedule hadn't dealt with this stretch of the day yet.
+  function markHandled() {
+    if (!auto || !configLoaded || !stateLoaded) return
+    var key = Model.periodKey(new Date(), dayStart, nightStart)
+    if (key === handled) return
+    handled = key
+    saveState()
+  }
+
+  function switchByHand(name) {
+    markHandled()
+    applyTheme(name)
   }
 
   function tick() {
@@ -196,7 +244,7 @@ Panel {
   // Switch by hand. The current stretch is already marked handled, so the
   // schedule leaves this alone until its next switch.
   function flipTheme() {
-    applyTheme(showsLight ? darkTheme : lightTheme)
+    switchByHand(Model.flipTarget(shownTheme, lightTheme, darkTheme, themes))
   }
 
   function setAuto(value) {
@@ -237,17 +285,39 @@ Panel {
     var showing = mode === "light" ? showsLight : showsDark
     if (mode === "light") lightTheme = name
     else darkTheme = name
+    // Show it as on its way at once; the switch waits for the choice to settle.
     if (showing) {
-      currentTheme = name
       pendingTheme = name
+      wantedTheme = name
     }
     edited()
   }
 
   function setNightlightAuto(value) {
     nightlightAuto = value
-    if (value) setNightlight(period === "dark")
+    if (value && auto) setNightlight(period === "dark")
     edited()
+  }
+
+  // After a reboot hyprsunset starts neutral. With the night light following
+  // the schedule, put back how it was last left, once, as soon as both the
+  // saved state and the real one are known. Later, a change made elsewhere
+  // (a keybinding, the Omarchy menu) is taken as the user's and remembered.
+  function nightlightProbed(enabled) {
+    nightlight = enabled
+    nightlightKnown = true
+    if (!stateLoaded || !configLoaded) return
+    if (!nightlightRestored) {
+      nightlightRestored = true
+      if (isPrimary() && auto && nightlightAuto && savedNightlight !== null && savedNightlight !== enabled) {
+        setNightlight(savedNightlight)
+        return
+      }
+    }
+    if (savedNightlight !== enabled && !nightlightSettle.running) {
+      savedNightlight = enabled
+      saveState()
+    }
   }
 
   // Omarchy's own night light is one fixed warmth, so turning it on sets the
@@ -256,6 +326,10 @@ Panel {
   function setNightlight(value) {
     if (!bar) return
     nightlight = value
+    if (savedNightlight !== value) {
+      savedNightlight = value
+      saveState()
+    }
     if (value) {
       bar.run("pgrep -x hyprsunset >/dev/null || { setsid uwsm-app -- hyprsunset >/dev/null 2>&1 & sleep 1; }; "
         + "hyprctl hyprsunset temperature " + Number(root.warmth) + " >/dev/null; omarchy-shell -q nightlight refresh")
@@ -289,8 +363,11 @@ Panel {
     onTriggered: {
       root.saveConfig()
       if (root.pendingTheme !== "") {
-        if (root.bar) root.bar.run("omarchy theme set " + Util.shellQuote(root.pendingTheme))
+        var name = root.pendingTheme
         root.pendingTheme = ""
+        // wantedTheme already names it, which applyTheme would take for done.
+        root.wantedTheme = ""
+        root.applyTheme(name)
       }
       root.tick()
     }
@@ -307,8 +384,10 @@ Panel {
   }
 
   FileView {
+    id: configFile
     path: root.configPath
     watchChanges: true
+    atomicWrites: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
@@ -332,38 +411,51 @@ Panel {
       root.warmth = config.warmth
       root.configLoaded = true
       root.tick()
+      root.restoreNightlightWhenReady()
     }
     // No file yet: first run, on the defaults.
     onLoadFailed: {
       root.configLoaded = true
       root.tick()
+      root.restoreNightlightWhenReady()
     }
   }
 
   FileView {
+    id: stateFile
     path: root.statePath
     watchChanges: true
+    atomicWrites: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      root.handled = Model.parseState(text())
+      // An unreadable file keeps what is known rather than starting over.
+      var state = Model.parseState(text())
+      if (state) {
+        root.handled = state.handled
+        if (state.nightlight !== null) root.savedNightlight = state.nightlight
+      }
       root.stateLoaded = true
       root.tick()
+      root.restoreNightlightWhenReady()
     }
     onLoadFailed: {
       root.stateLoaded = true
       root.tick()
+      root.restoreNightlightWhenReady()
     }
   }
 
   FileView {
+    id: themeFile
     path: root.stateDir + "/current/theme.name"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
-      // A switch this widget started is still landing; the file is behind.
-      if (root.pendingTheme === "") root.currentTheme = String(text() || "").trim()
+      // Mid-switch Omarchy rewrites it; the switch's end reads it again.
+      var name = String(text() || "").trim()
+      if (name !== "" || !switcher.running) root.currentTheme = name
       root.themeLoaded = true
       root.tick()
     }
@@ -387,16 +479,19 @@ Panel {
     onLoadFailed: root.location = null
   }
 
-  // Installed themes with their mode. A user theme folder may hold only a few
-  // override files, so fall back to the stock theme of the same name.
+  // Installed themes with their mode, resolved the way Omarchy does it (the
+  // `mode` key, the older `theme_type` key or light.mode marker, else the
+  // background's brightness). A user theme folder may hold only a few override
+  // files over the stock theme of the same name, so either may say.
   Process {
     id: themeProbe
     running: true
-    command: ["bash", "-c",
+    command: ["env", "-u", "MALLOC_CONF", "bash", "-lc",
       "user=\"$HOME/.config/omarchy/themes\"; stock=\"${OMARCHY_PATH:-/usr/share/omarchy}/themes\"; "
-      + "for dir in \"$user\"/*/ \"$stock\"/*/; do [ -d \"$dir\" ] || continue; name=$(basename \"$dir\"); "
+      + "for dir in \"$user\"/*/ \"$stock\"/*/; do [ -d \"$dir\" ] || continue; dir=${dir%/}; name=${dir##*/}; "
       + "colors=\"$user/$name/colors.toml\"; [ -f \"$colors\" ] || colors=\"$stock/$name/colors.toml\"; "
-      + "mode=dark; grep -qsE '^mode *= *\"light\"' \"$colors\" && mode=light; "
+      + "mode=dark; if [ -f \"$user/$name/light.mode\" ] || [ -f \"$stock/$name/light.mode\" ]; then mode=light; "
+      + "elif [ -f \"$colors\" ] && [ \"$(omarchy-theme-color --file \"$colors\" mode 2>/dev/null)\" = light ]; then mode=light; fi; "
       + "printf '%s\\t%s\\n' \"$name\" \"$mode\"; done"]
     stdout: StdioCollector {
       waitForEnd: true
@@ -414,11 +509,26 @@ Panel {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        var enabled
         try {
-          root.nightlight = JSON.parse(text || "{}").enabled === true
-        } catch (e) {}
+          enabled = JSON.parse(text || "{}").enabled === true
+        } catch (e) {
+          return
+        }
+        root.nightlightProbed(enabled)
       }
     }
+  }
+
+  function restoreNightlightWhenReady() {
+    if (nightlightKnown && !nightlightRestored) nightlightProbed(nightlight)
+  }
+
+  // Switches the theme, one at a time (see switch-theme.sh).
+  Process {
+    id: switcher
+    property string target: ""
+    onExited: function(exitCode) { root.switchFinished(switcher.target, exitCode === 0) }
   }
 
   // The night light takes a moment to report its new state.
@@ -448,7 +558,8 @@ Panel {
         sunrise: root.sun ? Model.formatTime(root.sun.rise) : "", sunset: root.sun ? Model.formatTime(root.sun.set) : "",
         lightOffset: root.lightOffset, darkOffset: root.darkOffset,
         nightlightWithDark: root.nightlightAuto, nightlight: root.nightlight, warmth: root.warmth,
-        handled: root.handled, minutesToNextSwitch: root.minutesLeft
+        handled: root.handled, minutesToNextSwitch: root.minutesLeft,
+        switching: root.wantedTheme
       })
     }
   }
@@ -540,7 +651,7 @@ Panel {
               bordered: true
               active: modelData.dark ? root.showsDark : root.showsLight
               hasCursor: root.cursorOn("now") && active
-              onClicked: root.applyTheme(modelData.dark ? root.darkTheme : root.lightTheme)
+              onClicked: root.switchByHand(modelData.dark ? root.darkTheme : root.lightTheme)
               onHovered: function(isHovered) { if (isHovered) root.pointAt("now") }
             }
           }
@@ -568,7 +679,7 @@ Panel {
           description: root.location === null
             ? "Add your city to the World Clock first"
             : (root.sun === null
-              ? "No sunrise or sunset today in " + root.location.name
+              ? "No sunrise or sunset today in " + root.location.name + "; using the set times"
               : "Sunrise " + Model.formatTime(root.sun.rise) + ", sunset " + Model.formatTime(root.sun.set)
                 + (root.location.name !== "" ? " in " + root.location.name : ""))
           checked: root.followSun

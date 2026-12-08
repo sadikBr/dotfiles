@@ -43,10 +43,14 @@ assert.strictEqual(M.formatWait(120), "2h")
 assert.strictEqual(M.formatWait(200), "3h 20min")
 assert.strictEqual(M.formatTime(425), "07:05")
 
-assert.strictEqual(M.parseState(""), "")
-assert.strictEqual(M.parseState("not json"), "")
-assert.strictEqual(M.parseState('{"handled":"dark@x"}'), "dark@x")
-assert.strictEqual(M.parseState('{"handled":5}'), "")
+// unreadable or half-written: null, so the last good state is kept
+assert.strictEqual(M.parseState(""), null)
+assert.strictEqual(M.parseState("not json"), null)
+assert.strictEqual(M.parseState('{"handled":"dark@x'), null)
+assert.strictEqual(M.parseState("[]"), null)
+assert.deepStrictEqual(M.parseState('{"handled":"dark@x"}'), { handled: "dark@x", nightlight: null })
+assert.deepStrictEqual(M.parseState('{"handled":5,"nightlight":true}'), { handled: "", nightlight: true })
+assert.deepStrictEqual(M.parseState('{"nightlight":"on"}'), { handled: "", nightlight: null })
 
 const defaults = { auto: true, lightAt: 420, darkAt: 1140, light: "azure", dark: "azure-dark", nightlight: false,
   followSun: false, lightOffset: 0, darkOffset: 0, warmth: 4000 }
@@ -66,12 +70,18 @@ assert.deepStrictEqual(
 assert.strictEqual(M.isThemeName("tokyo-night"), true)
 assert.strictEqual(M.isThemeName(""), false)
 assert.strictEqual(M.isThemeName("../x"), false)
+assert.strictEqual(M.isThemeName("Walk Handmade Theme"), true)
+assert.strictEqual(M.isThemeName("x"), true)
+assert.strictEqual(M.isThemeName("trailing "), false)
+assert.strictEqual(M.isThemeName(" leading"), false)
+assert.strictEqual(M.isThemeName("a/b"), false)
+assert.strictEqual(M.isThemeName("a\nb"), false)
 
 assert.strictEqual(M.stepTime(420, 15), 435)
 assert.strictEqual(M.stepTime(0, -15), 1425)
 assert.strictEqual(M.stepTime(1425, 15), 0)
 
-const themes = M.parseThemes("nord\tdark\nazure\tlight\nwhite\tlight\nazure\tdark\nbad name\tlight\n\nazure-dark\tdark\n")
+const themes = M.parseThemes("nord\tdark\nazure\tlight\nwhite\tlight\nazure\tdark\nbad/name\tlight\n\nazure-dark\tdark\n")
 assert.deepStrictEqual(themes.map(t => t.name), ["azure", "azure-dark", "nord", "white"])
 assert.deepStrictEqual(M.themeChoices(themes, "light", "azure"), ["azure", "white"])
 assert.deepStrictEqual(M.themeChoices(themes, "dark", "gone"), ["gone", "azure-dark", "nord"])
@@ -82,6 +92,15 @@ assert.strictEqual(M.cycle(["a", "b"], "zz", 1), "a")
 assert.strictEqual(M.cycle([], "x", 1), "x")
 assert.strictEqual(M.themeLabel("azure-dark"), "Azure Dark")
 assert.strictEqual(M.themeLabel("retro-82"), "Retro 82")
+assert.strictEqual(M.themeMode(themes, "white"), "light")
+assert.strictEqual(M.themeMode(themes, "gone"), "")
+// a hand switch goes to the other half of the pair...
+assert.strictEqual(M.flipTarget("azure", "azure", "azure-dark", themes), "azure-dark")
+assert.strictEqual(M.flipTarget("azure-dark", "azure", "azure-dark", themes), "azure")
+// ...and from an unrelated theme, to the half of the opposite mode
+assert.strictEqual(M.flipTarget("white", "azure", "azure-dark", themes), "azure-dark")
+assert.strictEqual(M.flipTarget("nord", "azure", "azure-dark", themes), "azure")
+assert.strictEqual(M.flipTarget("", "azure", "azure-dark", themes), "azure")
 // a night keeps its name across midnight even when the switch times have moved
 assert.strictEqual(M.periodKey(at(2026, 11, 29, 23, 0), 433, 1040), M.periodKey(at(2026, 11, 30, 1, 0), 434, 1039))
 

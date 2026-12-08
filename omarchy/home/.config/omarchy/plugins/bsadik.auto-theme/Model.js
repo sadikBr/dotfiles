@@ -52,17 +52,24 @@ function formatWait(minutes) {
   return rest === 0 ? hours + "h" : hours + "h " + rest + "min"
 }
 
-// The key of the stretch already dealt with, from the state file.
+// The state file: the stretch already dealt with (see periodKey) and whether
+// the night light was last left on. Null when the file can't be read as such,
+// so a half-written or damaged file never counts as "nothing handled yet",
+// which would undo a choice made by hand.
 function parseState(text) {
-  try {
-    var data = JSON.parse(String(text || ""))
-    if (data && typeof data.handled === "string") return data.handled.slice(0, 64)
-  } catch (e) {}
-  return ""
+  var data
+  try { data = JSON.parse(String(text || "")) } catch (e) { return null }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null
+  return {
+    handled: typeof data.handled === "string" ? data.handled.slice(0, 64) : "",
+    nightlight: typeof data.nightlight === "boolean" ? data.nightlight : null
+  }
 }
 
+// A theme folder name. Omarchy allows spaces ("Walk Handmade Theme"); it is
+// only ever passed as one argument, never through a shell.
 function isThemeName(value) {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)
+  return typeof value === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,62}[A-Za-z0-9._-])?$/.test(value)
 }
 
 // The saved configuration laid over `defaults`; anything missing or malformed
@@ -199,6 +206,20 @@ function themeChoices(themes, mode, current) {
   return names
 }
 
+// "light", "dark", or "" for a theme not in the list.
+function themeMode(themes, name) {
+  for (var i = 0; i < themes.length; i++) if (themes[i].name === name) return themes[i].mode
+  return ""
+}
+
+// The theme a switch by hand goes to from the one showing: the other half of
+// the pair, or for any other theme, the half of the opposite mode.
+function flipTarget(shown, light, dark, themes) {
+  if (shown === light) return dark
+  if (shown === dark) return light
+  return themeMode(themes, shown) === "light" ? dark : light
+}
+
 // The entry `direction` steps from `current`, wrapping at the ends.
 function cycle(list, current, direction) {
   if (!list.length) return current
@@ -220,6 +241,7 @@ if (typeof module !== "undefined") {
     formatWait: formatWait, parseState: parseState, parseConfig: parseConfig,
     isThemeName: isThemeName, stepTime: stepTime, parseThemes: parseThemes,
     themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel,
+    themeMode: themeMode, flipTarget: flipTarget,
     clampOffset: clampOffset, formatOffset: formatOffset, sunTimesUtc: sunTimesUtc,
     sunTimes: sunTimes, findLocation: findLocation, MAX_OFFSET: MAX_OFFSET,
     clampWarmth: clampWarmth, warmthToSlider: warmthToSlider, sliderToWarmth: sliderToWarmth,

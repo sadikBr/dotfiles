@@ -73,7 +73,10 @@ copied into `home/` once by hand.
   choice holds until the next scheduled switch. Settings are saved to
   `auto-theme.json` (also tracked here). From a terminal:
   `omarchy-shell bsadik.auto-theme toggle | flip | auto on|off | status`.
-  Its logic has tests: `node Model.test.js`.
+  Its logic has tests: `node Model.test.js`. Switches go through
+  `switch-theme.sh`, which starts each theme on the wallpaper in its own
+  folder, so a light and a dark theme with the same wallpaper file names
+  never leave the other one's picture on the desktop.
 - `plugins/bsadik.focus`: bar widget beside the clock with todos, countdown
   timers, a stopwatch with laps, and a pomodoro. The bar shows a live
   countdown; left click opens the panel, middle click starts or pauses the
