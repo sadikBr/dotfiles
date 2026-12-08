@@ -7,10 +7,6 @@
   "layout.floating": "Floating",
   "windows.layout": "LAYOUT",
   "windows.workspace": "WORKSPACE %1",
-  "windows.defaultLayout": "DEFAULT LAYOUT",
-  "windows.newWorkspaces": "NEW WORKSPACES",
-  "windows.width": "SCROLLING · WINDOW WIDTH",
-  "windows.focus": "SCROLLING · FOCUSED WINDOW",
   "focus.center": "Centered",
   "focus.fit": "Edge",
   "windows.gaps": "GAPS",
@@ -21,5 +17,11 @@
   "corners.sharp": "Sharp",
   "corners.rounded": "Rounded",
   "windows.dim": "Dim unfocused windows",
-  "windows.dimHint": "Makes the focused window stand out"
+  "windows.dimHint": "Makes the focused window stand out",
+  "windows.newWorkspacesStart": "New workspaces start in",
+  "windows.scrolling": "Scrolling",
+  "windows.notInUse": "Not in use here",
+  "windows.widthShort": "WINDOW WIDTH",
+  "windows.focusShort": "FOCUSED WINDOW",
+  "windows.look": "Look"
 }

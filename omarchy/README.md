@@ -59,6 +59,10 @@ copied into `home/` once by hand.
   resolution, refresh rate, layout map, mirror/extend). Clones don't follow
   upstream: after an Omarchy update, diff against
   `/usr/share/omarchy/shell/plugins/panels/monitor/` and port changes.
+  The Windows tab opens on a live preview of the windows that redraws as the
+  settings change (layout, column width, focus position, gaps, border,
+  corners, dimming), picks the layout from three drawn tiles, and groups the
+  rest into Scrolling and Look cards (`omarchy-shell omarchy.monitor page windows`).
 - `plugins/bsadik.omacast-button`: the top-left logo button, opening omacast
   instead of the Omarchy menu.
 - `plugins/bsadik.keyboard-layout`: clone of the layout indicator with a bold

@@ -96,6 +96,10 @@ print_state() {
   default_layout=$(omarchy-hyprland-workspace-layout-default 2>/dev/null)
   corners=$(omarchy-hyprland-corners 2>/dev/null)
   [[ $FOCUS_FIT == 1 ]] && focus=fit
+  # The corner radius in force, whichever of theme, sharp or rounded set it.
+  local rounding
+  rounding=$(hyprctl getoption decoration:rounding -j 2>/dev/null | jq -r '.int // empty' 2>/dev/null)
+  [[ $rounding =~ ^[0-9]{1,3}$ ]] || rounding=0
 
   jq -cn \
     --arg workspace "$workspace" \
@@ -107,9 +111,10 @@ print_state() {
     --argjson gaps "$GAPS" \
     --argjson border "$BORDER" \
     --argjson dim "$DIM" \
+    --argjson rounding "$rounding" \
     '{workspace: $workspace, layout: $layout, defaultLayout: $defaultLayout,
       columnWidth: $columnWidth, focusFit: $focusFit, gaps: $gaps,
-      border: $border, corners: $corners, dim: $dim}'
+      border: $border, corners: $corners, rounding: $rounding, dim: $dim}'
 }
 
 set_layout() {

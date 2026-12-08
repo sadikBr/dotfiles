@@ -43,8 +43,49 @@ Panel {
   property string tab: "display"
   property var wm: ({
     workspace: "", layout: "", defaultLayout: "", columnWidth: 50,
-    focusFit: "fit", gaps: 5, border: 2, corners: "theme", dim: false
+    focusFit: "fit", gaps: 5, border: 2, corners: "theme", rounding: 0, dim: false
   })
+  // What the preview draws while a slider is being dragged: the knob's
+  // value, ahead of the setting.
+  property int previewWidth: wm.columnWidth
+  property int previewGaps: wm.gaps
+  readonly property bool scrollingInUse: wm.layout === "scrolling" || wm.defaultLayout === "scrolling"
+  // A short screen gets a smaller preview and tighter rows.
+  readonly property bool winCompact: panel.availableCardHeight > 0 && panel.availableCardHeight < Style.space(900)
+  readonly property int winGap: winCompact ? Style.space(10) : Style.space(12)
+  // The layouts without their glyphs, for the narrow "new workspaces" row.
+  readonly property var plainLayoutOptions: layoutOptions.map(function(o) { return { value: o.value, label: o.label } })
+
+  // Where three windows sit in each layout, on a screen of w by h with the
+  // given gaps (inner, and outer around the edge), as [{x, y, w, h}]. The
+  // first is the focused one. Shared by the preview and the layout tiles.
+  function windowRects(layout, w, h, gapIn, gapOut, widthPercent, focusFit) {
+    var ax = gapOut, ay = gapOut, aw = Math.max(1, w - gapOut * 2), ah = Math.max(1, h - gapOut * 2)
+    if (layout === "scrolling") {
+      var cw = aw * widthPercent / 100
+      var fx = focusFit === "center" ? ax + (aw - cw) / 2 : ax
+      return [
+        { x: fx, y: ay, w: cw, h: ah },
+        { x: fx - gapIn - cw, y: ay, w: cw, h: ah },
+        { x: fx + cw + gapIn, y: ay, w: cw, h: ah }
+      ]
+    }
+    if (layout === "floating") {
+      return [
+        { x: ax + aw * 0.36, y: ay + ah * 0.3, w: aw * 0.54, h: ah * 0.6 },
+        { x: ax + aw * 0.08, y: ay + ah * 0.1, w: aw * 0.5, h: ah * 0.55 },
+        { x: ax + aw * 0.6, y: ay + ah * 0.06, w: aw * 0.34, h: ah * 0.3 }
+      ]
+    }
+    // Tiling: one half, the other half split in two.
+    var half = (aw - gapIn) / 2
+    var rowH = (ah - gapIn) / 2
+    return [
+      { x: ax, y: ay, w: half, h: ah },
+      { x: ax + half + gapIn, y: ay, w: half, h: rowH },
+      { x: ax + half + gapIn, y: ay + rowH + gapIn, w: half, h: rowH }
+    ]
+  }
   // Changes waiting for the script, newest per setting. While any are queued
   // the optimistic values in `wm` stand and stale reads are ignored.
   property var wmQueue: []
@@ -132,6 +173,9 @@ Panel {
     if (key === "dim") patch.dim = value === "on"
     else if (key === "column-width" || key === "gaps" || key === "border") patch[wmFields[key]] = Number(value)
     else patch[wmFields[key]] = String(value)
+    // The real radius comes back with the state; until then, a fair guess.
+    if (key === "corners" && value === "sharp") patch.rounding = 0
+    else if (key === "corners" && value === "rounded" && root.wm.rounding === 0) patch.rounding = 8
     root.wm = Object.assign({}, root.wm, patch)
 
     var queue = root.wmQueue.filter(function(entry) { return entry[0] !== key })
@@ -176,6 +220,7 @@ Panel {
       gaps: number(state.gaps, 0, root.gapsMax, root.wm.gaps),
       border: number(state.border, 0, 4, root.wm.border),
       corners: ["theme", "sharp", "rounded"].indexOf(state.corners) >= 0 ? state.corners : "theme",
+      rounding: number(state.rounding, 0, 40, 0),
       dim: state.dim === true
     }
   }
@@ -1636,16 +1681,18 @@ Panel {
           Column {
             visible: root.tab === "windows"
             width: parent.width
-            spacing: Style.space(14)
+            spacing: root.winGap
 
-            PanelSeparator {
-              foreground: root.bar.foreground
+            // What the settings below look like, drawn to scale: gaps,
+            // border, corners, column width, focus position and dimming.
+            WindowPreview {
+              width: parent.width
             }
 
-            // Layout of the workspace in front of you.
+            // Layout of the workspace in front of you, as three pictures.
             Column {
               width: parent.width
-              spacing: Style.space(10)
+              spacing: Style.space(8)
 
               SectionTitle {
                 title: strings.t("windows.layout")
@@ -1654,127 +1701,149 @@ Panel {
                   : ""
               }
 
-              OptionRow {
+              Row {
+                id: layoutTiles
                 width: parent.width
-                section: "wslayout"
-                options: root.layoutOptions
-                current: root.wm.layout
+                spacing: Style.spacing.sm
+                readonly property real cell: (width - spacing * (root.layoutOptions.length - 1)) / root.layoutOptions.length
+
+                Repeater {
+                  model: root.layoutOptions
+
+                  LayoutTile {
+                    required property var modelData
+                    required property int index
+                    width: layoutTiles.cell
+                    option: modelData
+                    optionIndex: index
+                  }
+                }
               }
-            }
 
-            // Layout every workspace without one of its own starts in.
-            Column {
-              width: parent.width
-              spacing: Style.space(10)
-
-              SectionTitle {
-                title: strings.t("windows.defaultLayout")
-                detail: strings.t("windows.newWorkspaces")
-              }
-
-              OptionRow {
+              // Where a workspace without a layout of its own starts.
+              Item {
                 width: parent.width
-                section: "deflayout"
-                options: root.layoutOptions
-                current: root.wm.defaultLayout
+                implicitHeight: Math.max(defaultLabel.implicitHeight, defaultRow.implicitHeight)
+
+                Text {
+                  id: defaultLabel
+                  anchors.left: parent.left
+                  anchors.right: defaultRow.left
+                  anchors.rightMargin: Style.space(8)
+                  anchors.verticalCenter: parent.verticalCenter
+                  textFormat: Text.PlainText
+                  text: strings.t("windows.newWorkspacesStart")
+                  color: Qt.darker(root.bar.foreground, 1.4)
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.caption
+                  wrapMode: Text.WordWrap
+                }
+
+                OptionRow {
+                  id: defaultRow
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: parent.width * 0.64
+                  section: "deflayout"
+                  options: root.plainLayoutOptions
+                  current: root.wm.defaultLayout
+                }
               }
             }
 
-            PanelSeparator {
-              foreground: root.bar.foreground
-            }
+            // Scrolling layout: how wide windows open and where the focused
+            // one sits. Faded while no workspace here scrolls.
+            SettingsCard {
+              title: strings.t("windows.scrolling")
+              detail: root.scrollingInUse ? "" : strings.t("windows.notInUse")
+              dimmed: !root.scrollingInUse
 
-            // Scrolling layout: how wide windows open, and where the focused
-            // one sits.
-            SliderSection {
-              section: "colwidth"
-              title: strings.t("windows.width")
-              detail: Commons.I18n.formatNumber(root.widthMin + Math.round(shownValue) * root.widthStep) + "%"
-              minimum: 0
-              maximum: (100 - root.widthMin) / root.widthStep
-              value: (root.wm.columnWidth - root.widthMin) / root.widthStep
-              onReleased: function(v) {
-                root.setWm("column-width", root.widthMin + Math.round(v) * root.widthStep)
-              }
-            }
-
-            Column {
-              width: parent.width
-              spacing: Style.space(10)
-
-              SectionTitle {
-                title: strings.t("windows.focus")
+              SliderSection {
+                section: "colwidth"
+                title: strings.t("windows.widthShort")
+                detail: Commons.I18n.formatNumber(root.widthMin + Math.round(shownValue) * root.widthStep) + "%"
+                minimum: 0
+                maximum: (100 - root.widthMin) / root.widthStep
+                value: (root.wm.columnWidth - root.widthMin) / root.widthStep
+                onShownValueChanged: root.previewWidth = root.widthMin + Math.round(shownValue) * root.widthStep
+                onReleased: function(v) {
+                  root.setWm("column-width", root.widthMin + Math.round(v) * root.widthStep)
+                }
               }
 
-              OptionRow {
+              Column {
                 width: parent.width
-                section: "focusfit"
-                options: root.focusOptions
-                current: root.wm.focusFit
-              }
-            }
+                spacing: Style.space(8)
 
-            PanelSeparator {
-              foreground: root.bar.foreground
+                SectionTitle { title: strings.t("windows.focusShort") }
+
+                OptionRow {
+                  width: parent.width
+                  section: "focusfit"
+                  options: root.focusOptions
+                  current: root.wm.focusFit
+                }
+              }
             }
 
             // Look of the windows, in every layout.
-            SliderSection {
-              section: "gaps"
-              title: strings.t("windows.gaps")
-              detail: Commons.I18n.formatNumber(Math.round(shownValue)) + "px"
-              minimum: 0
-              maximum: root.gapsMax
-              value: root.wm.gaps
-              onReleased: function(v) { root.setWm("gaps", Math.round(v)) }
-            }
+            SettingsCard {
+              title: strings.t("windows.look")
 
-            Column {
-              width: parent.width
-              spacing: Style.space(10)
-
-              SectionTitle {
-                title: strings.t("windows.border")
+              SliderSection {
+                section: "gaps"
+                title: strings.t("windows.gaps")
+                detail: Commons.I18n.formatNumber(Math.round(shownValue)) + "px"
+                minimum: 0
+                maximum: root.gapsMax
+                value: root.wm.gaps
+                onShownValueChanged: root.previewGaps = Math.round(shownValue)
+                onReleased: function(v) { root.setWm("gaps", Math.round(v)) }
               }
 
-              OptionRow {
+              Column {
                 width: parent.width
-                section: "border"
-                options: root.borderOptions
-                current: String(root.wm.border)
-              }
-            }
+                spacing: Style.space(8)
 
-            Column {
-              width: parent.width
-              spacing: Style.space(10)
+                SectionTitle { title: strings.t("windows.border") }
 
-              SectionTitle {
-                title: strings.t("windows.corners")
+                OptionRow {
+                  width: parent.width
+                  section: "border"
+                  options: root.borderOptions
+                  current: String(root.wm.border)
+                }
               }
 
-              OptionRow {
+              Column {
                 width: parent.width
-                section: "corners"
-                options: root.cornerOptions
-                current: root.wm.corners
-              }
-            }
+                spacing: Style.space(8)
 
-            Toggle {
-              id: dimToggle
-              width: parent.width
-              label: strings.t("windows.dim")
-              description: strings.t("windows.dimHint")
-              checked: root.wm.dim
-              hasCursor: root.cursorActive && root.focusSection === "dim"
-              onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(dimToggle)
-              foreground: root.bar.foreground
-              fontFamily: root.bar.fontFamily
-              titleSize: Style.font.body
-              activeFocusOnTab: false
-              onClicked: root.setWm("dim", root.wm.dim ? "off" : "on")
-              onHovered: function(isHovered) { if (isHovered) root.pointAt("dim", -1) }
+                SectionTitle { title: strings.t("windows.corners") }
+
+                OptionRow {
+                  width: parent.width
+                  section: "corners"
+                  options: root.cornerOptions
+                  current: root.wm.corners
+                }
+              }
+
+              Toggle {
+                id: dimToggle
+                width: parent.width
+                label: strings.t("windows.dim")
+                description: strings.t("windows.dimHint")
+                checked: root.wm.dim
+                hasCursor: root.cursorActive && root.focusSection === "dim"
+                onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(dimToggle)
+                foreground: root.bar.foreground
+                fontFamily: root.bar.fontFamily
+                titleSize: Style.font.body
+                activeFocusOnTab: false
+                onClicked: root.setWm("dim", root.wm.dim ? "off" : "on")
+                onHovered: function(isHovered) { if (isHovered) root.pointAt("dim", -1) }
+              }
             }
           }
         }
@@ -1833,6 +1902,223 @@ Panel {
           }
         }
       }
+    }
+  }
+
+  // A small screen with three windows on it, drawn with the settings as they
+  // are (or as a slider being dragged shows them).
+  component WindowPreview: Rectangle {
+    id: preview
+    readonly property real ratio: root.current && root.current.width > 0
+      ? root.current.height / root.current.width : 0.5625
+    // Pixels of the preview per logical pixel of the screen, made larger than
+    // true scale so a few pixels of gap or border still show.
+    readonly property real unit: shownScreen.width / 480
+    implicitHeight: shownScreen.height + pad * 2
+    readonly property real pad: Style.space(root.winCompact ? 8 : 12)
+    radius: Style.cornerRadius
+    color: Util.alpha(Commons.Color.accent, 0.06)
+    border.width: 1
+    border.color: Util.alpha(Commons.Color.accent, 0.25)
+
+    Rectangle {
+      id: shownScreen
+      readonly property real maxHeight: Style.space(root.winCompact ? 76 : 108)
+      width: Math.min(preview.width - preview.pad * 2, maxHeight / preview.ratio)
+      height: width * preview.ratio
+      anchors.horizontalCenter: parent.horizontalCenter
+      y: preview.pad
+      radius: Style.cornerRadius > 0 ? Style.space(4) : 0
+      clip: true
+      gradient: Gradient {
+        GradientStop { position: 0; color: Util.alpha(Commons.Color.accent, 0.28) }
+        GradientStop { position: 1; color: Util.alpha(root.bar.foreground, 0.14) }
+      }
+
+      readonly property real gapIn: root.previewGaps * preview.unit
+      readonly property var rects: root.windowRects(root.wm.layout || "dwindle", width, height,
+        gapIn, gapIn * 2, root.previewWidth, root.wm.focusFit)
+
+      Repeater {
+        // Back to front: the focused window is drawn last, on top.
+        model: [2, 1, 0]
+
+        Rectangle {
+          id: win
+          required property int modelData
+          readonly property var rect: shownScreen.rects[modelData] || { x: 0, y: 0, w: 0, h: 0 }
+          readonly property bool focusedWindow: modelData === 0
+          x: rect.x
+          y: rect.y
+          width: rect.w
+          height: rect.h
+          radius: root.wm.rounding * preview.unit
+          color: Commons.Color.popups.background
+          // Borders at their true size: a pixel or two still has to show.
+          border.width: root.wm.border
+          border.color: focusedWindow ? Commons.Color.accent : Util.alpha(root.bar.foreground, 0.35)
+          opacity: root.wm.dim && !focusedWindow ? 0.55 : 1
+
+          Behavior on x { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          Behavior on y { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          Behavior on width { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          Behavior on height { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
+          Behavior on radius { NumberAnimation { duration: Style.duration(160) } }
+          Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
+
+          // A few lines of "content", so a window reads as one.
+          Column {
+            x: Math.max(win.border.width, win.radius * 0.3) + Style.space(5)
+            y: Math.max(win.border.width, win.radius * 0.3) + Style.space(5)
+            width: win.width - x * 2
+            spacing: Style.space(3)
+            clip: true
+            height: Math.max(0, win.height - y * 2)
+            Repeater {
+              model: [0.7, 0.9, 0.5, 0.8, 0.6]
+              Rectangle {
+                required property var modelData
+                required property int index
+                width: parent.width * modelData
+                height: Style.space(3)
+                radius: height / 2
+                color: Util.alpha(index === 0 && win.focusedWindow ? Commons.Color.accent : root.bar.foreground,
+                  index === 0 ? 0.5 : 0.16)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // One of the three layouts, drawn as a little screen, with its name.
+  component LayoutTile: Rectangle {
+    id: tile
+    property var option: ({})
+    property int optionIndex: 0
+    readonly property bool chosen: root.wm.layout === option.value
+    readonly property bool cursorHere: root.cursorActive && root.focusSection === "wslayout" && root.selectedIndex === optionIndex
+    onCursorHereChanged: if (cursorHere) root.ensureCursorVisible(tile)
+
+    implicitHeight: mini.height + tileLabel.implicitHeight + Style.space(22)
+    radius: Style.cornerRadius
+    color: chosen ? Util.alpha(Commons.Color.accent, 0.12)
+      : Util.alpha(root.bar.foreground, tileMouse.containsMouse ? 0.07 : 0.03)
+    border.width: cursorHere ? Math.max(2, Style.space(2)) : 1
+    border.color: cursorHere ? root.bar.foreground
+      : (chosen ? Commons.Color.accent : Util.alpha(root.bar.foreground, 0.12))
+    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+    Rectangle {
+      id: mini
+      y: Style.space(8)
+      width: tile.width - Style.space(16)
+      height: width * (root.winCompact ? 0.4 : 0.5)
+      anchors.horizontalCenter: parent.horizontalCenter
+      radius: Style.cornerRadius > 0 ? Style.space(3) : 0
+      color: Util.alpha(root.bar.foreground, 0.08)
+      clip: true
+
+      readonly property var rects: root.windowRects(tile.option.value, width, height,
+        Style.space(3), Style.space(4), 62, "center")
+
+      Repeater {
+        model: [2, 1, 0]
+        Rectangle {
+          required property int modelData
+          readonly property var rect: mini.rects[modelData]
+          x: rect.x
+          y: rect.y
+          width: rect.w
+          height: rect.h
+          radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+          color: modelData === 0 && tile.chosen ? Util.alpha(Commons.Color.accent, 0.55)
+            : Util.alpha(root.bar.foreground, modelData === 0 ? 0.32 : 0.18)
+          border.width: 1
+          border.color: Util.alpha(root.bar.foreground, 0.25)
+        }
+      }
+    }
+
+    Text {
+      id: tileLabel
+      anchors.top: mini.bottom
+      anchors.topMargin: Style.space(7)
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: parent.width - Style.space(8)
+      horizontalAlignment: Text.AlignHCenter
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: tile.option.label || ""
+      color: tile.chosen ? Commons.Color.accent : root.bar.foreground
+      font.family: root.bar.fontFamily
+      font.pixelSize: Style.font.caption
+      font.bold: tile.chosen
+    }
+
+    MouseArea {
+      id: tileMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: root.chooseOption("wslayout", tile.option.value)
+      onContainsMouseChanged: if (containsMouse) root.pointAt("wslayout", tile.optionIndex)
+    }
+  }
+
+  // A titled group of settings in one framed box; `dimmed` fades it while
+  // it doesn't apply, though it can still be changed.
+  component SettingsCard: Rectangle {
+    id: card
+    property string title: ""
+    property string detail: ""
+    property bool dimmed: false
+    default property alias body: cardBody.data
+    readonly property real pad: Style.space(root.winCompact ? 10 : 12)
+    width: parent ? parent.width : 0
+    implicitHeight: cardHeader.implicitHeight + cardBody.implicitHeight + pad * 2 + Style.space(8)
+    radius: Style.cornerRadius
+    color: Util.alpha(root.bar.foreground, 0.03)
+    border.width: 1
+    border.color: Util.alpha(root.bar.foreground, 0.1)
+    opacity: dimmed ? 0.6 : 1
+    Behavior on opacity { NumberAnimation { duration: Style.duration(160) } }
+
+    Item {
+      id: cardHeader
+      x: card.pad
+      y: card.pad
+      width: card.width - card.pad * 2
+      implicitHeight: cardTitle.implicitHeight
+
+      Text {
+        id: cardTitle
+        textFormat: Text.PlainText
+        text: card.title
+        color: root.bar.foreground
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
+      }
+      Text {
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        visible: card.detail !== ""
+        textFormat: Text.PlainText
+        text: card.detail
+        color: Qt.darker(root.bar.foreground, 1.4)
+        font.family: root.bar.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    Column {
+      id: cardBody
+      x: card.pad
+      y: cardHeader.y + cardHeader.implicitHeight + Style.space(8)
+      width: card.width - card.pad * 2
+      spacing: Style.space(10)
     }
   }
 
