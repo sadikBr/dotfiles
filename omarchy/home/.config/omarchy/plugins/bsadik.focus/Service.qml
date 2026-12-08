@@ -440,6 +440,7 @@ Item {
   //   omarchy-shell bsadik.focus start|pause|toggle|stop|skip|breakNow|endBreak|status
   //   omarchy-shell bsadik.focus addTodo "Buy milk"
   //   omarchy-shell bsadik.focus addTimer 10 "Tea"
+  //   omarchy-shell bsadik.focus stopwatch|lap|resetStopwatch
 
   ShellIpc {
     target: "bsadik.focus"
@@ -453,6 +454,8 @@ Item {
     function addTodo(text: string): void { root.addTodo(text) }
     function addTimer(minutes: int, label: string): void { root.addTimer(minutes, label) }
     function stopwatch(): void { root.stopwatchToggle() }
+    function lap(): void { root.stopwatchLap() }
+    function resetStopwatch(): void { root.stopwatchReset() }
     // Ends a break even in strict mode: the escape hatch from a TTY.
     function endBreak(): void { if (root.breakActive) root.finishPhase() }
     function status(): string {

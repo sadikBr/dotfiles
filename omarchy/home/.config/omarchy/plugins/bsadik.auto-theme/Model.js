@@ -184,14 +184,24 @@ function stepTime(minutes, delta) {
   return (((minutes + delta) % 1440) + 1440) % 1440
 }
 
-// "slug<TAB>mode" lines -> [{ name, mode }], sorted by name.
+// A theme's preview image: an absolute path to a picture inside a themes
+// folder, or "" when the probe found none or sent something else.
+function isPreviewPath(value) {
+  var path = String(value || "")
+  return /^\/[^\0\n]*\/themes\/[^\/]+\/preview\.(png|jpe?g|webp)$/i.test(path)
+    && path.split("/").indexOf("..") === -1 && path.length <= 512
+}
+
+// "slug<TAB>mode<TAB>preview" lines -> [{ name, mode, preview }], sorted by
+// name. The preview column may be missing or empty.
 function parseThemes(text) {
   var seen = {}, themes = []
   String(text || "").split("\n").forEach(function(line) {
     var parts = line.split("\t")
     if (!isThemeName(parts[0]) || seen[parts[0]]) return
     seen[parts[0]] = true
-    themes.push({ name: parts[0], mode: parts[1] === "light" ? "light" : "dark" })
+    themes.push({ name: parts[0], mode: parts[1] === "light" ? "light" : "dark",
+      preview: isPreviewPath(parts[2]) ? parts[2] : "" })
   })
   themes.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0) })
   return themes
@@ -204,6 +214,17 @@ function themeChoices(themes, mode, current) {
   var names = themes.filter(function(t) { return t.mode === mode }).map(function(t) { return t.name })
   if (current && names.indexOf(current) === -1) names.unshift(current)
   return names
+}
+
+// The preview image of a theme, or "".
+function themePreview(themes, name) {
+  for (var i = 0; i < themes.length; i++) if (themes[i].name === name) return themes[i].preview || ""
+  return ""
+}
+
+// Where a time of day falls across the day, from 0 (midnight) to 1.
+function dayFraction(minutes) {
+  return Math.min(1, Math.max(0, minutes / 1440))
 }
 
 // "light", "dark", or "" for a theme not in the list.
@@ -242,6 +263,7 @@ if (typeof module !== "undefined") {
     isThemeName: isThemeName, stepTime: stepTime, parseThemes: parseThemes,
     themeChoices: themeChoices, cycle: cycle, themeLabel: themeLabel,
     themeMode: themeMode, flipTarget: flipTarget,
+    themePreview: themePreview, isPreviewPath: isPreviewPath, dayFraction: dayFraction,
     clampOffset: clampOffset, formatOffset: formatOffset, sunTimesUtc: sunTimesUtc,
     sunTimes: sunTimes, findLocation: findLocation, MAX_OFFSET: MAX_OFFSET,
     clampWarmth: clampWarmth, warmthToSlider: warmthToSlider, sliderToWarmth: sliderToWarmth,

@@ -102,10 +102,15 @@ Panel {
     : (period === "light" ? "Light until " + Model.formatTime(nightStart) : "Dark until " + Model.formatTime(dayStart))
       + " · " + Model.formatWait(minutesLeft)
 
-  // ---- Keyboard cursor: one row at a time, top to bottom ----
-  readonly property var rows: ["now", "auto", "sun", "lightAt", "lightTheme", "darkAt", "darkTheme", "nightlightAuto", "nightlight", "warmth"]
+  // ---- Pages and the keyboard cursor ----
+  // The panel shows the themes and the schedule; the gear opens the settings.
+  property string page: "main"
+  readonly property var rows: page === "main"
+    ? ["light", "dark", "auto", "nightlight", "warmth"]
+    : ["sun", "lightAt", "darkAt", "nightlightAuto"]
   property int cursor: 0
   property bool cursorActive: false
+  onPageChanged: { cursor = 0; cursorActive = false }
 
   function cursorOn(row) { return cursorActive && rows[cursor] === row }
   function pointAt(row) {
@@ -123,11 +128,10 @@ Panel {
 
   // Left/right on a row.
   function adjust(row, direction) {
-    if (row === "now") switchByHand(direction > 0 ? darkTheme : lightTheme)
+    if (row === "light") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
+    else if (row === "dark") chooseTheme("dark", Model.cycle(darkChoices, darkTheme, direction))
     else if (row === "lightAt") stepStart("light", direction)
     else if (row === "darkAt") stepStart("dark", direction)
-    else if (row === "lightTheme") chooseTheme("light", Model.cycle(lightChoices, lightTheme, direction))
-    else if (row === "darkTheme") chooseTheme("dark", Model.cycle(darkChoices, darkTheme, direction))
     // Right is warmer, which is fewer kelvin.
     else if (row === "warmth") setWarmth(warmth - direction * Model.WARMTH_STEP)
   }
@@ -136,7 +140,8 @@ Panel {
   function activate() {
     if (!cursorActive) return
     var row = rows[cursor]
-    if (row === "now") flipTheme()
+    if (row === "light") switchByHand(lightTheme)
+    else if (row === "dark") switchByHand(darkTheme)
     else if (row === "auto") setAuto(!auto)
     else if (row === "sun") setFollowSun(!followSun)
     else if (row === "nightlightAuto") setNightlightAuto(!nightlightAuto)
@@ -350,6 +355,7 @@ Panel {
 
   onOpenedChanged: {
     if (!opened) return
+    page = "main"
     cursorActive = false
     cursor = 0
     tick()
@@ -492,7 +498,9 @@ Panel {
       + "colors=\"$user/$name/colors.toml\"; [ -f \"$colors\" ] || colors=\"$stock/$name/colors.toml\"; "
       + "mode=dark; if [ -f \"$user/$name/light.mode\" ] || [ -f \"$stock/$name/light.mode\" ]; then mode=light; "
       + "elif [ -f \"$colors\" ] && [ \"$(omarchy-theme-color --file \"$colors\" mode 2>/dev/null)\" = light ]; then mode=light; fi; "
-      + "printf '%s\\t%s\\n' \"$name\" \"$mode\"; done"]
+      + "preview=; for p in \"$user/$name/preview.png\" \"$stock/$name/preview.png\" \"$user/$name/preview.jpg\" \"$stock/$name/preview.jpg\"; do "
+      + "[ -f \"$p\" ] && { preview=$p; break; }; done; "
+      + "printf '%s\\t%s\\t%s\\n' \"$name\" \"$mode\" \"$preview\"; done"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -543,6 +551,10 @@ Panel {
 
     function open(): void { root.open() }
     function close(): void { root.close() }
+    function settings(): void {
+      root.open()
+      Qt.callLater(function() { root.page = "settings" })
+    }
     function toggle(): void { root.toggle() }
     function flip(): void { root.flipTheme() }
     function auto(value: string): string {
@@ -564,6 +576,36 @@ Panel {
     }
   }
 
+
+  // ================================================================== look
+
+  readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
+  readonly property color muted: Qt.darker(fg, 1.4)
+  readonly property color faint: Util.alpha(fg, 0.45)
+  readonly property color accent: Commons.Color.accent
+  readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+  // On a short screen the panel tightens up rather than scroll.
+  readonly property bool compact: panel.availableCardHeight > 0 && panel.availableCardHeight < Style.space(560)
+  readonly property int pad: compact ? Style.space(10) : Style.space(14)
+
+  readonly property var icons: ({
+    sun: String.fromCodePoint(0xF05A8),
+    moon: String.fromCodePoint(0xF0594),
+    mixed: String.fromCodePoint(0xF0510),
+    gear: String.fromCodePoint(0xF0493),
+    back: String.fromCodePoint(0xF004D),
+    left: String.fromCodePoint(0xF0141),
+    right: String.fromCodePoint(0xF0142),
+    minus: String.fromCodePoint(0xF0374),
+    plus: String.fromCodePoint(0xF0415),
+    clock: String.fromCodePoint(0xF0954),
+    bulb: String.fromCodePoint(0xF0335),
+    palette: String.fromCodePoint(0xF03D8)
+  })
+  readonly property string modeIcon: showsDark ? icons.moon : (showsLight ? icons.sun : icons.mixed)
+
+  // ============================================================ bar button
+
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
@@ -572,7 +614,7 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     // Sun on the light theme, moon on the dark one, half-and-half on any other.
-    text: root.showsDark ? "󰖔" : (root.showsLight ? "󰖨" : "󰔎")
+    text: root.modeIcon
     slotSize: Style.bar.statusSlot
     dimmed: !root.auto
     tooltipText: root.opened ? "" : "Auto theme: " + root.statusLine
@@ -583,6 +625,8 @@ Panel {
     }
   }
 
+  // ================================================================= panel
+
   KeyboardPanel {
     id: panel
     anchorItem: button
@@ -590,337 +634,718 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(340))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(780))
+    contentWidth: panel.fittedContentWidth(Style.space(380))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: PanelKeyCatcher {
-      implicitHeight: column.implicitHeight
+      implicitHeight: pageColumn.implicitHeight
       anchors.fill: parent
       onMoveRequested: function(dx, dy) { root.moveCursor(dx, dy) }
       onActivateRequested: root.activate()
-      onCloseRequested: root.close()
+      onCloseRequested: {
+        if (root.page !== "main") root.page = "main"
+        else root.close()
+      }
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
-      Column {
-        id: column
-        // A pixel in from the edges: at fractional display scales the popup's
-        // clip otherwise shaves the left border off the first control in a row.
-        x: 1
-        width: parent.width - 2
-        spacing: Style.space(14)
-
-        PanelHero {
-          title: "Auto theme"
-          meta: root.statusLine
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          iconComponent: Text {
-            textFormat: Text.PlainText
-            text: root.showsDark ? "󰖔" : (root.showsLight ? "󰖨" : "󰔎")
-            color: root.bar.foreground
-            font.family: root.bar.fontFamily
-            font.pixelSize: Style.font.display
-          }
-        }
-
-        // ---------- Now: switch by hand ----------
-        Row {
-          id: nowRow
-          width: parent.width
-          spacing: Style.spacing.xs
-          readonly property real cell: (width - spacing) / 2
-
-          Repeater {
-            model: [
-              { dark: false, label: "Light", icon: "󰖨" },
-              { dark: true, label: "Dark", icon: "󰖔" }
-            ]
-
-            Button {
-              required property var modelData
-
-              width: nowRow.cell
-              text: modelData.label
-              iconText: modelData.icon
-              fontSize: Style.font.caption
-              iconSize: Style.font.body
-              foreground: root.bar.foreground
-              fontFamily: root.bar.fontFamily
-              horizontalPadding: Style.spacing.sm
-              verticalPadding: Style.spacing.controlPaddingY
-              bordered: true
-              active: modelData.dark ? root.showsDark : root.showsLight
-              hasCursor: root.cursorOn("now") && active
-              onClicked: root.switchByHand(modelData.dark ? root.darkTheme : root.lightTheme)
-              onHovered: function(isHovered) { if (isHovered) root.pointAt("now") }
-            }
-          }
-        }
-
-        PanelSeparator { foreground: root.bar.foreground }
-
-        Toggle {
-          width: parent.width
-          label: "Follow the schedule"
-          description: "Switch theme by itself, day and night"
-          checked: root.auto
-          hasCursor: root.cursorOn("auto")
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          titleSize: Style.font.body
-          activeFocusOnTab: false
-          onClicked: root.setAuto(!root.auto)
-          onHovered: function(isHovered) { if (isHovered) root.pointAt("auto") }
-        }
-
-        Toggle {
-          width: parent.width
-          label: "Follow the sun"
-          description: root.location === null
-            ? "Add your city to the World Clock first"
-            : (root.sun === null
-              ? "No sunrise or sunset today in " + root.location.name + "; using the set times"
-              : "Sunrise " + Model.formatTime(root.sun.rise) + ", sunset " + Model.formatTime(root.sun.set)
-                + (root.location.name !== "" ? " in " + root.location.name : ""))
-          checked: root.followSun
-          opacity: root.location === null ? 0.55 : 1
-          hasCursor: root.cursorOn("sun")
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          titleSize: Style.font.body
-          activeFocusOnTab: false
-          onClicked: root.setFollowSun(!root.followSun)
-          onHovered: function(isHovered) { if (isHovered) root.pointAt("sun") }
-        }
-
-        // ---------- Day and night ----------
-        Column {
-          width: parent.width
-          spacing: Style.space(6)
-
-          PanelSectionHeader {
-            text: "DAY"
-            foreground: root.bar.foreground
-            fontFamily: root.bar.fontFamily
-          }
-          Stepper {
-            row: "lightAt"
-            label: root.sunActive ? "Sunrise " + (Model.formatOffset(root.lightOffset) || "exactly") : "Starts at"
-            value: Model.formatTime(root.dayStart)
-            faded: !root.auto
-            onStepped: function(direction) { root.adjust("lightAt", direction) }
-          }
-          Stepper {
-            row: "lightTheme"
-            label: "Theme"
-            value: Model.themeLabel(root.lightTheme)
-            onStepped: function(direction) { root.adjust("lightTheme", direction) }
-          }
-        }
+      Flickable {
+        id: scroller
+        anchors.fill: parent
+        clip: true
+        contentWidth: width
+        contentHeight: pageColumn.implicitHeight
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
 
         Column {
-          width: parent.width
-          spacing: Style.space(6)
+          id: pageColumn
+          // A pixel in from the edges: at fractional display scales the popup's
+          // clip otherwise shaves the left border off the first control in a row.
+          x: 1
+          width: scroller.width - 2
+          spacing: root.pad
 
-          PanelSectionHeader {
-            text: "NIGHT"
-            foreground: root.bar.foreground
-            fontFamily: root.bar.fontFamily
-          }
-          Stepper {
-            row: "darkAt"
-            label: root.sunActive ? "Sunset " + (Model.formatOffset(root.darkOffset) || "exactly") : "Starts at"
-            value: Model.formatTime(root.nightStart)
-            faded: !root.auto
-            onStepped: function(direction) { root.adjust("darkAt", direction) }
-          }
-          Stepper {
-            row: "darkTheme"
-            label: "Theme"
-            value: Model.themeLabel(root.darkTheme)
-            onStepped: function(direction) { root.adjust("darkTheme", direction) }
-          }
-        }
+          Header { width: parent.width }
 
-        PanelSeparator { foreground: root.bar.foreground }
-
-        // ---------- Night light ----------
-        Toggle {
-          width: parent.width
-          label: "Night light at night"
-          description: "Warm the screen with the dark theme"
-          checked: root.nightlightAuto
-          hasCursor: root.cursorOn("nightlightAuto")
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          titleSize: Style.font.body
-          activeFocusOnTab: false
-          onClicked: root.setNightlightAuto(!root.nightlightAuto)
-          onHovered: function(isHovered) { if (isHovered) root.pointAt("nightlightAuto") }
-        }
-
-        Toggle {
-          width: parent.width
-          label: "Night light"
-          description: root.nightlight ? "On now" : "Off now"
-          checked: root.nightlight
-          hasCursor: root.cursorOn("nightlight")
-          foreground: root.bar.foreground
-          fontFamily: root.bar.fontFamily
-          titleSize: Style.font.body
-          activeFocusOnTab: false
-          onClicked: root.setNightlight(!root.nightlight)
-          onHovered: function(isHovered) { if (isHovered) root.pointAt("nightlight") }
-        }
-
-        // ---------- Warmth ----------
-        Column {
-          width: parent.width
-          spacing: Style.space(6)
-
-          Item {
+          Loader {
             width: parent.width
-            implicitHeight: Math.max(warmthTitle.implicitHeight, warmthValue.implicitHeight)
-
-            PanelSectionHeader {
-              id: warmthTitle
-              text: "WARMTH"
-              foreground: root.bar.foreground
-              fontFamily: root.bar.fontFamily
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-              id: warmthValue
-              textFormat: Text.PlainText
-              // While dragging, show where the knob is rather than the saved value.
-              text: Commons.I18n.formatNumber(warmthSlider.dragging
-                ? Model.sliderToWarmth(warmthSlider.liveValue) : root.warmth) + "K"
-              color: Qt.darker(root.bar.foreground, 1.4)
-              font.family: root.bar.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-              anchors.right: parent.right
-              anchors.rightMargin: Style.space(6)
-              anchors.verticalCenter: parent.verticalCenter
-            }
-          }
-
-          CursorSurface {
-            width: parent.width
-            height: warmthSlider.implicitHeight + Style.spacing.controlGap
-            hasCursor: root.cursorOn("warmth")
-            foreground: root.bar.foreground
-            outline: true
-
-            PanelSlider {
-              id: warmthSlider
-              bar: root.bar
-              anchors.fill: parent
-              anchors.leftMargin: Style.space(6)
-              anchors.rightMargin: Style.space(6)
-              minimum: 0
-              maximum: Model.warmthToSlider(Model.WARMEST)
-              step: 1
-              integer: true
-              value: Model.warmthToSlider(root.warmth)
-              onReleased: function(position) { root.setWarmth(Model.sliderToWarmth(position)) }
-            }
-
-            HoverHandler {
-              onHoveredChanged: if (hovered) root.pointAt("warmth")
-            }
+            sourceComponent: root.page === "settings" ? settingsPage : mainPage
           }
         }
       }
     }
   }
 
-  // A labeled value with a button either side to step it: a time, a theme.
-  component Stepper: CursorSurface {
-    id: stepper
+  // ================================================================ header
 
-    required property string row
-    property string label: ""
-    property string value: ""
-    property bool faded: false
+  component Header: Item {
+    implicitHeight: Math.max(lead.implicitHeight, labels.implicitHeight, gearButton.implicitHeight)
 
-    signal stepped(int direction)
+    Item {
+      id: lead
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      implicitWidth: root.page === "main" ? leadIcon.implicitWidth : backButton.implicitWidth
+      implicitHeight: Math.max(leadIcon.implicitHeight, backButton.implicitHeight)
 
-    width: parent ? parent.width : 0
-    implicitHeight: Math.max(previous.implicitHeight, valueText.implicitHeight) + Style.space(8)
-    hasCursor: root.cursorOn(row)
-    bordered: true
-    foreground: root.bar.foreground
-
-    HoverHandler {
-      onHoveredChanged: if (hovered) root.pointAt(stepper.row)
+      PText {
+        id: leadIcon
+        visible: root.page === "main"
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.modeIcon
+        color: root.accent
+        font.pixelSize: Style.font.display
+        elide: Text.ElideNone
+      }
+      IconButton {
+        id: backButton
+        visible: root.page !== "main"
+        anchors.verticalCenter: parent.verticalCenter
+        icon: root.icons.back
+        bordered: true
+        tooltipText: "Back"
+        onClicked: root.page = "main"
+      }
     }
 
-    // The wheel steps it too.
+    Column {
+      id: labels
+      anchors.left: lead.right
+      anchors.leftMargin: Style.space(12)
+      anchors.right: gearButton.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+
+      PText {
+        width: parent.width
+        text: root.page === "main" ? "Auto theme" : "Schedule settings"
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+      PText {
+        width: parent.width
+        text: root.statusLine
+        color: root.muted
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    IconButton {
+      id: gearButton
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      visible: root.page === "main"
+      icon: root.icons.gear
+      tooltipText: "Schedule settings"
+      onClicked: root.page = "settings"
+    }
+  }
+
+  // ============================================================= main page
+
+  Component {
+    id: mainPage
+
+    Column {
+      spacing: root.pad
+
+      Row {
+        id: tiles
+        width: parent.width
+        spacing: Style.space(10)
+        readonly property real cell: (width - spacing) / 2
+
+        ThemeTile { width: tiles.cell; mode: "light" }
+        ThemeTile { width: tiles.cell; mode: "dark" }
+      }
+
+      ScheduleCard { width: parent.width }
+
+      NightlightCard { width: parent.width }
+    }
+  }
+
+  // One half of the day: the theme's preview (click to switch to it now),
+  // and ‹ › to pick which theme that half uses.
+  component ThemeTile: Rectangle {
+    id: tile
+    property string mode: "light"
+    readonly property bool isLight: mode === "light"
+    readonly property string theme: isLight ? root.lightTheme : root.darkTheme
+    readonly property bool on: isLight ? root.showsLight : root.showsDark
+    readonly property bool cursor: root.cursorOn(mode)
+    readonly property string preview: Model.themePreview(root.themes, theme)
+
+    implicitHeight: previewBox.height + footer.implicitHeight + Style.space(16)
+    color: Util.alpha(root.fg, tileHover.hovered ? 0.06 : 0.03)
+    border.width: on || cursor ? Math.max(2, Style.space(2)) : 1
+    border.color: on ? root.accent : (cursor ? root.fg : Util.alpha(root.fg, 0.12))
+    radius: Style.cornerRadius
+
+    HoverHandler {
+      id: tileHover
+      onHoveredChanged: if (hovered) root.pointAt(tile.mode)
+    }
+
+    Item {
+      id: previewBox
+      x: Style.space(6)
+      y: Style.space(6)
+      width: parent.width - Style.space(12)
+      height: Math.round(width * (root.compact ? 0.45 : 0.58))
+      clip: true
+
+      Rectangle {
+        anchors.fill: parent
+        color: tile.isLight ? "#eef3f8" : "#16202b"
+        visible: previewImage.status !== Image.Ready
+        PText {
+          anchors.centerIn: parent
+          text: tile.isLight ? root.icons.sun : root.icons.moon
+          color: tile.isLight ? "#2a3440" : "#d8e1ea"
+          font.pixelSize: Style.font.display
+          elide: Text.ElideNone
+        }
+      }
+
+      Image {
+        id: previewImage
+        anchors.fill: parent
+        source: tile.preview !== "" ? "file://" + tile.preview : ""
+        sourceSize.width: Math.ceil(width * 2)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
+        mipmap: true
+      }
+
+      // "On now", over the preview's corner.
+      Rectangle {
+        visible: tile.on
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Style.space(6)
+        implicitWidth: onText.implicitWidth + Style.space(12)
+        implicitHeight: onText.implicitHeight + Style.space(4)
+        radius: height / 2
+        color: root.accent
+        PText {
+          id: onText
+          anchors.centerIn: parent
+          text: root.switching ? "SWITCHING" : "ON"
+          color: Commons.Color.popups.background
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          elide: Text.ElideNone
+        }
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: tile.on ? Qt.ArrowCursor : Qt.PointingHandCursor
+        onClicked: root.switchByHand(tile.theme)
+      }
+    }
+
+    Item {
+      id: footer
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: previewBox.bottom
+      anchors.topMargin: Style.space(4)
+      anchors.leftMargin: Style.space(4)
+      anchors.rightMargin: Style.space(4)
+      implicitHeight: Math.max(prevTheme.implicitHeight, footerLabels.implicitHeight)
+
+      IconButton {
+        id: prevTheme
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        icon: root.icons.left
+        tooltipText: "Previous " + (tile.isLight ? "light" : "dark") + " theme"
+        onClicked: root.adjust(tile.mode, -1)
+      }
+      Column {
+        id: footerLabels
+        anchors.left: prevTheme.right
+        anchors.right: nextTheme.left
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(1)
+        PText {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: (tile.isLight ? root.icons.sun + "  DAY" : root.icons.moon + "  NIGHT")
+          color: tile.on ? root.accent : root.muted
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
+        PText {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: Model.themeLabel(tile.theme)
+          font.bold: true
+        }
+      }
+      IconButton {
+        id: nextTheme
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        icon: root.icons.right
+        tooltipText: "Next " + (tile.isLight ? "light" : "dark") + " theme"
+        onClicked: root.adjust(tile.mode, 1)
+      }
+    }
+  }
+  readonly property bool switching: wantedTheme !== "" && wantedTheme !== currentTheme
+
+  // The schedule: on or off, and a bar of the whole day with the light and
+  // dark stretches and where now falls on it.
+  component ScheduleCard: Card {
+    id: schedule
+    cursor: root.cursorOn("auto")
+
+    Column {
+      width: parent.width
+      spacing: Style.space(12)
+
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(scheduleLabels.implicitHeight, scheduleSwitch.implicitHeight)
+
+        Column {
+          id: scheduleLabels
+          anchors.left: parent.left
+          anchors.right: scheduleSwitch.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(1)
+          PText { width: parent.width; text: "Switch by itself"; font.bold: true }
+          PText {
+            width: parent.width
+            text: !root.auto ? "Off · the theme stays as you leave it"
+              : root.sunActive ? "At sunrise and sunset" + (root.location && root.location.name ? " in " + root.location.name : "")
+              : "At set times"
+            color: root.muted
+            font.pixelSize: Style.font.caption
+          }
+        }
+        ToggleSwitch {
+          id: scheduleSwitch
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          checked: root.auto
+          foreground: root.fg
+          onToggled: root.setAuto(!root.auto)
+        }
+      }
+
+      DayBar {
+        width: parent.width
+        opacity: root.auto ? 1 : 0.45
+      }
+    }
+  }
+
+  component DayBar: Item {
+    id: dayBar
+    readonly property real inset: Style.space(2)
+    readonly property real span: width - inset * 2
+    readonly property real barHeight: Style.space(root.compact ? 8 : 12)
+    readonly property real dayX: inset + span * Model.dayFraction(root.dayStart)
+    readonly property real nightX: inset + span * Model.dayFraction(root.nightStart)
+    readonly property real nowMinutes: {
+      var _ = root.minutesLeft
+      var d = new Date()
+      return d.getHours() * 60 + d.getMinutes()
+    }
+    readonly property real nowX: inset + span * Model.dayFraction(nowMinutes)
+
+    implicitHeight: bar.height + Style.space(6) + marks.implicitHeight
+
+    // Night across the whole day, with the day stretch drawn over it; when the
+    // day wraps past midnight it is two pieces.
+    Rectangle {
+      id: bar
+      x: dayBar.inset
+      width: dayBar.span
+      height: dayBar.barHeight
+      radius: Style.cornerRadius > 0 ? height / 2 : 0
+      color: Util.alpha(root.fg, 0.16)
+      clip: true
+
+      Rectangle {
+        readonly property bool wraps: root.dayStart > root.nightStart
+        x: wraps ? 0 : dayBar.dayX - dayBar.inset
+        width: wraps ? dayBar.nightX - dayBar.inset : dayBar.nightX - dayBar.dayX
+        height: parent.height
+        color: Util.alpha(root.accent, 0.55)
+      }
+      Rectangle {
+        visible: root.dayStart > root.nightStart
+        x: dayBar.dayX - dayBar.inset
+        width: dayBar.span - x
+        height: parent.height
+        color: Util.alpha(root.accent, 0.55)
+      }
+    }
+
+    // Now: a tick through the bar.
+    Rectangle {
+      x: Math.round(dayBar.nowX - width / 2)
+      y: -Style.space(3)
+      width: Math.max(2, Style.space(3))
+      height: bar.height + Style.space(6)
+      radius: width / 2
+      color: root.fg
+    }
+
+    Item {
+      id: marks
+      anchors.top: bar.bottom
+      anchors.topMargin: Style.space(6)
+      width: parent.width
+      implicitHeight: dayMark.implicitHeight
+
+      Mark {
+        id: dayMark
+        at: dayBar.dayX
+        text: root.icons.sun + " " + Model.formatTime(root.dayStart)
+      }
+      Mark {
+        at: dayBar.nightX
+        text: root.icons.moon + " " + Model.formatTime(root.nightStart)
+      }
+    }
+  }
+
+  // A label centred under a point of the day bar, kept inside it.
+  component Mark: PText {
+    property real at: 0
+    x: Math.max(0, Math.min((parent ? parent.width : 0) - width, at - width / 2))
+    width: implicitWidth
+    color: root.muted
+    font.pixelSize: Style.font.caption
+    font.bold: true
+    elide: Text.ElideNone
+  }
+
+  // The night light, and how warm it is.
+  component NightlightCard: Card {
+    cursor: root.cursorOn("nightlight") || root.cursorOn("warmth")
+
+    Column {
+      width: parent.width
+      spacing: Style.space(10)
+
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(nlLabels.implicitHeight, nlSwitch.implicitHeight)
+
+        HoverHandler { onHoveredChanged: if (hovered) root.pointAt("nightlight") }
+
+        PText {
+          id: nlIcon
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.icons.bulb
+          color: root.nightlight ? root.accent : root.muted
+          font.pixelSize: Style.font.heading
+          elide: Text.ElideNone
+        }
+        Column {
+          id: nlLabels
+          anchors.left: nlIcon.right
+          anchors.leftMargin: Style.space(10)
+          anchors.right: nlSwitch.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(1)
+          PText { width: parent.width; text: "Night light"; font.bold: true }
+          PText {
+            width: parent.width
+            text: (root.nightlight ? "On" : "Off") + (root.nightlightAuto ? " · comes on with the dark theme" : "")
+            color: root.muted
+            font.pixelSize: Style.font.caption
+          }
+        }
+        ToggleSwitch {
+          id: nlSwitch
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          checked: root.nightlight
+          foreground: root.fg
+          onToggled: root.setNightlight(!root.nightlight)
+        }
+      }
+
+      Item {
+        width: parent.width
+        implicitHeight: warmthSlider.implicitHeight
+
+        HoverHandler { onHoveredChanged: if (hovered) root.pointAt("warmth") }
+
+        PText {
+          id: coolLabel
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Cool"
+          color: root.muted
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideNone
+        }
+        PanelSlider {
+          id: warmthSlider
+          bar: root.bar
+          anchors.left: coolLabel.right
+          anchors.right: warmLabel.left
+          anchors.leftMargin: Style.space(10)
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          minimum: 0
+          maximum: Model.warmthToSlider(Model.WARMEST)
+          step: 1
+          integer: true
+          value: Model.warmthToSlider(root.warmth)
+          onReleased: function(position) { root.setWarmth(Model.sliderToWarmth(position)) }
+        }
+        PText {
+          id: warmLabel
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.max(implicitWidth, kelvinMetrics.advanceWidth)
+          horizontalAlignment: Text.AlignRight
+          // While dragging, show where the knob is rather than the saved value.
+          text: Commons.I18n.formatNumber(warmthSlider.dragging
+            ? Model.sliderToWarmth(warmthSlider.liveValue) : root.warmth) + "K"
+          color: root.fg
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          elide: Text.ElideNone
+        }
+        TextMetrics {
+          id: kelvinMetrics
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          text: "5,500K"
+        }
+      }
+    }
+  }
+
+  // ========================================================= settings page
+
+  Component {
+    id: settingsPage
+
+    Column {
+      spacing: Style.space(18)
+
+      Section {
+        title: "When to switch"
+
+        SwitchRow {
+          row: "sun"
+          title: "Follow the sun"
+          detail: root.location === null
+            ? "Add your city to the World Clock first"
+            : (root.sun === null
+              ? "No sunrise or sunset today in " + root.location.name + "; using the set times"
+              : "Sunrise " + Model.formatTime(root.sun.rise) + ", sunset " + Model.formatTime(root.sun.set)
+                + (root.location.name !== "" ? " in " + root.location.name : ""))
+          checked: root.followSun
+          enabled: root.location !== null
+          onToggled: root.setFollowSun(!root.followSun)
+        }
+        TimeRow {
+          row: "lightAt"
+          title: "Day starts"
+          detail: root.sunActive ? (root.lightOffset === 0 ? "At sunrise" : Model.formatOffset(root.lightOffset) + " from sunrise") : "At a set time"
+          value: Model.formatTime(root.dayStart)
+          onStepped: function(d) { root.adjust("lightAt", d) }
+        }
+        TimeRow {
+          row: "darkAt"
+          title: "Night starts"
+          detail: root.sunActive ? (root.darkOffset === 0 ? "At sunset" : Model.formatOffset(root.darkOffset) + " from sunset") : "At a set time"
+          value: Model.formatTime(root.nightStart)
+          onStepped: function(d) { root.adjust("darkAt", d) }
+        }
+      }
+
+      Section {
+        title: "Night light"
+        SwitchRow {
+          row: "nightlightAuto"
+          title: "With the dark theme"
+          detail: "On at night, off in the day"
+          checked: root.nightlightAuto
+          onToggled: root.setNightlightAuto(!root.nightlightAuto)
+        }
+      }
+
+      PText {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+        text: "A switch by hand holds until the next scheduled one. On the bar icon: right-click switches, middle-click turns the schedule off or on."
+        color: root.muted
+        font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
+  // ============================================================ components
+
+  component PText: Text {
+    textFormat: Text.PlainText
+    color: root.fg
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.body
+    elide: Text.ElideRight
+    verticalAlignment: Text.AlignVCenter
+  }
+
+  component IconButton: Button {
+    property string icon: ""
+    iconText: icon
+    foreground: root.fg
+    fontFamily: root.fontFamily
+    iconSize: Style.font.body
+    horizontalPadding: Style.space(7)
+    verticalPadding: Style.space(5)
+    opacity: enabled ? 1 : 0.35
+  }
+
+  // A framed group; `cursor` marks it as where the keyboard is.
+  component Card: Rectangle {
+    id: card
+    property bool cursor: false
+    default property alias body: cardBody.data
+    implicitHeight: cardBody.childrenRect.height + root.pad * 2
+    color: Util.alpha(root.fg, 0.03)
+    border.width: cursor ? Math.max(2, Style.space(2)) : 1
+    border.color: cursor ? root.fg : Util.alpha(root.fg, 0.1)
+    radius: Style.cornerRadius
+
+    Item {
+      id: cardBody
+      x: root.pad
+      y: root.pad
+      width: parent.width - root.pad * 2
+      height: childrenRect.height
+    }
+  }
+
+  component Section: Column {
+    id: section
+    property string title: ""
+    default property alias rows: sectionBody.data
+    width: parent ? parent.width : 0
+    spacing: Style.space(8)
+
+    PanelSectionHeader {
+      text: section.title.toUpperCase()
+      foreground: root.fg
+      fontFamily: root.fontFamily
+    }
+    Column {
+      id: sectionBody
+      width: parent.width
+      spacing: Style.space(8)
+    }
+  }
+
+  // A row of the settings page that the keyboard cursor can sit on.
+  component SettingRow: CursorSurface {
+    id: settingRow
+    property string row: ""
+    property string title: ""
+    property string detail: ""
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(settingLabels.implicitHeight, Style.space(36)) + Style.space(12)
+    hasCursor: root.cursorOn(row)
+    foreground: root.fg
+    bordered: true
+    property real controlWidth: 0
+
+    HoverHandler { onHoveredChanged: if (hovered) root.pointAt(settingRow.row) }
+
+    Column {
+      id: settingLabels
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(12)
+      anchors.right: parent.right
+      anchors.rightMargin: settingRow.controlWidth + Style.space(20)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(1)
+      PText { width: parent.width; text: settingRow.title }
+      PText {
+        width: parent.width
+        visible: settingRow.detail !== ""
+        text: settingRow.detail
+        color: root.muted
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+        maximumLineCount: 2
+      }
+    }
+  }
+
+  component SwitchRow: SettingRow {
+    id: switchRow
+    property bool checked: false
+    signal toggled()
+    controlWidth: rowSwitch.width
+    opacity: enabled ? 1 : 0.55
+
+    ToggleSwitch {
+      id: rowSwitch
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      checked: switchRow.checked
+      interactive: switchRow.enabled
+      foreground: root.fg
+      onToggled: switchRow.toggled()
+    }
+  }
+
+  // ‹ 07:20 › with the wheel stepping it too.
+  component TimeRow: SettingRow {
+    id: timeRow
+    property string value: ""
+    signal stepped(int direction)
+    controlWidth: timeControls.width
+
+    Row {
+      id: timeControls
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+
+      IconButton { icon: root.icons.minus; bordered: true; onClicked: timeRow.stepped(-1) }
+      PText {
+        width: Style.space(62)
+        anchors.verticalCenter: parent.verticalCenter
+        horizontalAlignment: Text.AlignHCenter
+        text: timeRow.value
+        font.bold: true
+        elide: Text.ElideNone
+      }
+      IconButton { icon: root.icons.plus; bordered: true; onClicked: timeRow.stepped(1) }
+    }
+
     WheelHandler {
       property real travelled: 0
       onWheel: function(event) {
         travelled += event.angleDelta.y
         if (Math.abs(travelled) < 120) return
-        stepper.stepped(travelled > 0 ? 1 : -1)
+        timeRow.stepped(travelled > 0 ? 1 : -1)
         travelled = 0
-      }
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      text: stepper.label
-      color: root.bar.foreground
-      opacity: stepper.faded ? 0.55 : 1
-      font.family: root.bar.fontFamily
-      font.pixelSize: Style.font.body
-      anchors.left: parent.left
-      anchors.leftMargin: Style.space(12)
-      anchors.verticalCenter: parent.verticalCenter
-    }
-
-    Row {
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(4)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(2)
-
-      Button {
-        id: previous
-        iconText: "󰅁"
-        iconSize: Style.font.body
-        foreground: root.bar.foreground
-        fontFamily: root.bar.fontFamily
-        horizontalPadding: Style.spacing.sm
-        verticalPadding: Style.spacing.controlPaddingY
-        onClicked: stepper.stepped(-1)
-      }
-
-      Text {
-        id: valueText
-        textFormat: Text.PlainText
-        text: stepper.value
-        width: Style.space(132)
-        horizontalAlignment: Text.AlignHCenter
-        elide: Text.ElideRight
-        color: root.bar.foreground
-        opacity: stepper.faded ? 0.55 : 1
-        font.family: root.bar.fontFamily
-        font.pixelSize: Style.font.body
-        font.bold: true
-        anchors.verticalCenter: parent.verticalCenter
-      }
-
-      Button {
-        iconText: "󰅂"
-        iconSize: Style.font.body
-        foreground: root.bar.foreground
-        fontFamily: root.bar.fontFamily
-        horizontalPadding: Style.spacing.sm
-        verticalPadding: Style.spacing.controlPaddingY
-        onClicked: stepper.stepped(1)
       }
     }
   }

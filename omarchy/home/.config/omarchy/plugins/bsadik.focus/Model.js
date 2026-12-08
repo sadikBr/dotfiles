@@ -195,5 +195,8 @@ var Icons = {
   snooze: String.fromCodePoint(0xF068E),    // alarm-snooze
   minus: String.fromCodePoint(0xF0374),
   chevronDown: String.fromCodePoint(0xF0140),
-  chevronUp: String.fromCodePoint(0xF0143)
+  chevronUp: String.fromCodePoint(0xF0143),
+  chevronRight: String.fromCodePoint(0xF0142),
+  back: String.fromCodePoint(0xF004D),       // arrow-left
+  sofa: String.fromCodePoint(0xF04B9)        // long break
 }

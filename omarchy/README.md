@@ -77,17 +77,27 @@ copied into `home/` once by hand.
   `switch-theme.sh`, which starts each theme on the wallpaper in its own
   folder, so a light and a dark theme with the same wallpaper file names
   never leave the other one's picture on the desktop.
+  The panel shows the day and night themes as preview tiles (click one to
+  switch to it now, ‹ › to pick another), the schedule as a bar of the day
+  with where now falls on it, and the night light with its warmth. When to
+  switch lives on a second page (`omarchy-shell bsadik.auto-theme settings`).
 - `plugins/bsadik.focus`: bar widget beside the clock with todos, countdown
   timers, a stopwatch with laps, and a pomodoro. The bar shows a live
   countdown; left click opens the panel, middle click starts or pauses the
   pomodoro. Breaks cover every monitor with a full-screen countdown that blocks
   the desktop (by default 15 min focus, 1 min break, 10 min long break every
-  4 sessions, all set under Schedule in the Focus tab). Turn off skip and
+  4 sessions, all set on the panel's settings page: the gear, `s`, or
+  `omarchy-shell bsadik.focus.panel settings`). Turn off skip and
   postpone to make breaks mandatory; `omarchy-shell bsadik.focus endBreak` is
   the way out from a terminal. State lives in `~/.local/state/omarchy-focus.json`
   (not tracked), so timers survive restarts. From a terminal:
   `omarchy-shell bsadik.focus toggle | stop | skip | breakNow | status |
-  addTodo "…" | addTimer 10 "Tea"`.
+  addTodo "…" | addTimer 10 "Tea" | stopwatch | lap | resetStopwatch`, and
+  `omarchy-shell bsadik.focus.panel tab focus|timers|stopwatch|todos`.
+  The panel has a tab strip that marks what is running and counts what is
+  waiting, a focus dial with today's totals, laps flagged fastest and slowest,
+  and a todo progress bar. It tightens up on short screens and drops the tab
+  names when narrow.
 - `plugins/bsadik.prayer`: prayer times beside the clock. The bar shows the
   next prayer and a countdown; the panel lists the day's times (arrows browse
   other days) with a per-prayer adhan toggle. Times are computed offline from

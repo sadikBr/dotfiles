@@ -146,4 +146,17 @@ for (let k = M.WARMEST; k <= M.COOLEST; k += M.WARMTH_STEP) assert.strictEqual(M
 assert.strictEqual(M.warmthToSlider(M.COOLEST), 0)
 assert.ok(M.warmthToSlider(M.WARMEST) > M.warmthToSlider(4000))   // further right is warmer
 
+// previews: only an image named preview inside a themes folder
+const withPreviews = M.parseThemes("azure\tlight\t/home/u/.config/omarchy/themes/azure/preview.png\n"
+  + "nord\tdark\t/etc/passwd\nwhite\tlight\t/x/themes/../../etc/themes/a/preview.png\ngone\tdark\n")
+assert.strictEqual(M.themePreview(withPreviews, "azure"), "/home/u/.config/omarchy/themes/azure/preview.png")
+assert.strictEqual(M.themePreview(withPreviews, "nord"), "")
+assert.strictEqual(M.themePreview(withPreviews, "white"), "")
+assert.strictEqual(M.themePreview(withPreviews, "gone"), "")
+assert.strictEqual(M.themePreview(withPreviews, "missing"), "")
+assert.strictEqual(M.isPreviewPath("/usr/share/omarchy/themes/tokyo-night/preview.png"), true)
+assert.strictEqual(M.isPreviewPath("relative/themes/a/preview.png"), false)
+assert.strictEqual(M.dayFraction(720), 0.5)
+assert.strictEqual(M.dayFraction(2000), 1)
+
 console.log("all tests passed")
