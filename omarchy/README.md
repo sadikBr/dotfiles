@@ -101,6 +101,11 @@ copied into `home/` once by hand.
   Optional reminder a few minutes before. State lives in
   `~/.local/state/omarchy-prayer.json` (not tracked). From a terminal:
   `omarchy-shell bsadik.prayer next | times | stop | test | status`.
+  The panel opens on the next prayer (countdown and a Fajr-to-Isha timeline),
+  the day's times with the Hijri date (adjustable ± days for the local
+  sighting), and keeps its settings on a second page
+  (`omarchy-shell bsadik.prayer.panel settings`). It tightens up on short
+  screens so all six prayers fit. Tests: `node Model.test.js`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
   (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three

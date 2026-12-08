@@ -1,18 +1,29 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import Quickshell
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// Bar button plus popup for the Prayer plugin. Every bar gets one of these;
+// Bar button plus panel for the Prayer plugin. Every bar gets one of these;
 // they are thin views over the single Service.qml instance, which keeps the
 // clock and plays the adhan.
+//
+// The panel has two pages: the times (next prayer, the day's timeline and
+// list) and the settings. Everything is sized with Style.space and the font
+// tokens, so it follows the shell's font size, and the panel never grows past
+// the screen: on a short screen it scrolls.
+//
+// Keys: Left/Right change day, t back to today, s stops the adhan, Esc leaves
+// the settings or closes.
 Panel {
   id: root
   moduleName: "bsadik.prayer"
   ipcTarget: "bsadik.prayer.panel"
+  // This file answers the target itself, to add the settings page to it.
+  manageIpc: false
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -36,6 +47,7 @@ Panel {
 
   readonly property bool ready: svc !== null && svc.loaded
   readonly property var cfg: ready ? svc.settings : Model.normalizeSettings({})
+  readonly property string methodName: (Model.METHODS[cfg.method] || Model.METHODS.morocco).name
 
   // ---------------------------------------------------------------- look
 
@@ -44,9 +56,14 @@ Panel {
   readonly property color faint: Util.alpha(fg, 0.45)
   readonly property color accent: Commons.Color.accent
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+  // On a short screen (a small laptop, a large scale or font) the times page
+  // tightens up so all six prayers fit without scrolling.
+  readonly property bool compact: panel.availableCardHeight > 0 && panel.availableCardHeight < Style.space(600)
+  readonly property int pad: compact ? Style.space(10) : Style.space(14)
+  readonly property int radius: Math.max(Style.cornerRadius, 0)
 
   property bool editing: false
-  property bool settingsOpen: false
+  property string page: "times"
   property int dayOffset: 0
 
   // ------------------------------------------------------------ bar button
@@ -56,7 +73,6 @@ Panel {
     if (svc.playing) return Model.NAMES[svc.playingPrayer] || "Adhan"
     return Model.NAMES[svc.next.prayer] + " " + Model.shortCountdown(svc.untilNext)
   }
-
 
   BarIconButton {
     id: button
@@ -78,7 +94,23 @@ Panel {
     }
   }
 
-  onOpenedChanged: if (opened) dayOffset = 0
+  onOpenedChanged: if (opened) { dayOffset = 0; page = "times"; editing = false }
+
+  //   omarchy-shell bsadik.prayer.panel open | close | toggle | settings
+  ShellIpc {
+    target: "bsadik.prayer.panel"
+    function open(): void { root.open() }
+    function close(): void { root.close() }
+    function show(): void { root.open() }
+    function hide(): void { root.close() }
+    function toggle(): void { root.toggle() }
+    function settings(): void {
+      root.open()
+      Qt.callLater(function() { root.page = "settings" })
+    }
+  }
+
+  function changeDay(delta) { dayOffset = Math.max(-30, Math.min(30, dayOffset + delta)) }
 
   // ----------------------------------------------------------------- panel
 
@@ -89,16 +121,19 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(380))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(760))
+    contentWidth: panel.fittedContentWidth(Style.space(400))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight)
 
     content: PanelKeyCatcher {
-      implicitHeight: panelColumn.implicitHeight
+      implicitHeight: pageColumn.implicitHeight
       anchors.fill: parent
       blocked: root.editing
 
-      onMoveRequested: function(dx, dy) { if (dx !== 0) root.dayOffset = Math.max(-30, Math.min(30, root.dayOffset + dx)) }
-      onCloseRequested: root.close()
+      onMoveRequested: function(dx, dy) { if (dx !== 0 && root.page === "times") root.changeDay(dx) }
+      onCloseRequested: {
+        if (root.page !== "times") root.page = "times"
+        else root.close()
+      }
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onActivateRequested: if (root.ready && root.svc.playing) root.svc.stopAdhan()
       onTextKey: function(t) {
@@ -113,60 +148,24 @@ Panel {
         leftPadding: 1
         rightPadding: 1
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ScrollBar.vertical.policy: panelColumn.implicitHeight > height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+        ScrollBar.vertical.policy: pageColumn.implicitHeight > height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         Binding {
           target: scrollArea.contentItem
           property: "interactive"
-          value: panelColumn.implicitHeight > scrollArea.height
+          value: pageColumn.implicitHeight > scrollArea.height
         }
 
         Column {
-          id: panelColumn
+          id: pageColumn
           width: scrollArea.availableWidth
-          spacing: Style.space(14)
+          spacing: root.pad
 
-          // ---------- Hero ----------
-          Item {
-            width: parent.width
-            implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight)
-
-            PText {
-              id: heroIcon
-              text: Model.Icons.mosque
-              color: root.accent
-              font.pixelSize: Style.font.display
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Column {
-              id: heroLabels
-              anchors.left: heroIcon.right
-              anchors.leftMargin: Style.space(14)
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              spacing: Style.space(2)
-
-              PText {
-                width: parent.width
-                text: "Prayer Times"
-                font.pixelSize: Style.font.title
-                font.bold: true
-              }
-              PText {
-                width: parent.width
-                text: (root.cfg.city || "Custom location") + " · " + (Model.METHODS[root.cfg.method] || Model.METHODS.morocco).name
-                color: root.muted
-                font.pixelSize: Style.font.caption
-                font.bold: true
-              }
-            }
-          }
+          Header { width: parent.width }
 
           Loader {
             width: parent.width
             active: root.ready
-            sourceComponent: mainPage
+            sourceComponent: root.page === "settings" ? settingsPage : timesPage
           }
 
           PText {
@@ -181,240 +180,513 @@ Panel {
     }
   }
 
-  // ================================================================ page
+  // =============================================================== header
 
-  Component {
-    id: mainPage
+  component Header: Item {
+    implicitHeight: Math.max(headerLead.implicitHeight, headerLabels.implicitHeight, headerTrail.implicitHeight)
+
+    Item {
+      id: headerLead
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      implicitWidth: root.page === "times" ? headerIcon.implicitWidth : backButton.implicitWidth
+      implicitHeight: Math.max(headerIcon.implicitHeight, backButton.implicitHeight)
+
+      PText {
+        id: headerIcon
+        visible: root.page === "times"
+        anchors.verticalCenter: parent.verticalCenter
+        text: Model.Icons.mosque
+        color: root.accent
+        font.pixelSize: Style.font.display
+        elide: Text.ElideNone
+      }
+      IconButton {
+        id: backButton
+        visible: root.page !== "times"
+        anchors.verticalCenter: parent.verticalCenter
+        icon: Model.Icons.back
+        bordered: true
+        tooltipText: "Back"
+        onClicked: root.page = "times"
+      }
+    }
 
     Column {
-      spacing: Style.space(14)
+      id: headerLabels
+      anchors.left: headerLead.right
+      anchors.leftMargin: Style.space(12)
+      anchors.right: headerTrail.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
 
-      // ---------- Next prayer dial ----------
+      PText {
+        width: parent.width
+        text: root.page === "times" ? "Prayer Times" : "Settings"
+        font.pixelSize: Style.font.title
+        font.bold: true
+      }
+      PText {
+        width: parent.width
+        text: (root.cfg.city || "Custom location") + " · " + root.methodName
+        color: root.muted
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    Row {
+      id: headerTrail
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(2)
+      visible: root.page === "times" && root.ready
+
+      IconButton {
+        icon: root.cfg.notify ? Model.Icons.bell : Model.Icons.bellOff
+        opacity: root.cfg.notify ? 1 : 0.55
+        tooltipText: root.cfg.notify ? "Notifications on" : "Notifications off"
+        onClicked: root.svc.setSetting("notify", !root.cfg.notify)
+      }
+      IconButton {
+        icon: Model.Icons.cog
+        tooltipText: "Settings"
+        onClicked: root.page = "settings"
+      }
+    }
+  }
+
+  // ============================================================ times page
+
+  Component {
+    id: timesPage
+
+    Column {
+      spacing: root.pad
+
+      NextCard { width: parent.width }
+
+      DayHeader { width: parent.width }
+
+      TimesList { width: parent.width }
+    }
+  }
+
+  // The next prayer, a countdown to it, and where today stands between Fajr
+  // and Isha. While the adhan plays it says so and offers to stop it.
+  component NextCard: Rectangle {
+    id: card
+    readonly property bool playing: root.svc.playing
+    // Empty while a test plays: no prayer's call.
+    readonly property string prayer: playing ? root.svc.playingPrayer : root.svc.next.prayer
+    readonly property bool tomorrow: !playing && Model.dayKey(new Date(root.svc.next.at)) !== root.svc.day
+
+    implicitHeight: cardColumn.implicitHeight + root.pad * 2
+    radius: root.radius
+    color: Util.alpha(root.accent, 0.08)
+    border.width: 1
+    border.color: Util.alpha(root.accent, 0.35)
+
+    Column {
+      id: cardColumn
+      anchors.fill: parent
+      anchors.margins: root.pad
+      spacing: root.compact ? Style.space(8) : Style.space(12)
+
       Item {
         width: parent.width
-        height: Style.space(190)
-
-        ProgressRing {
-          width: Style.space(180)
-          height: width
-          anchors.centerIn: parent
-          progress: root.svc.progress
-          thickness: Style.space(6)
-          trackColor: Util.alpha(root.fg, 0.08)
-          barColor: root.accent
-        }
+        implicitHeight: Math.max(nextLabels.implicitHeight, countdown.implicitHeight)
 
         Column {
-          anchors.centerIn: parent
-          spacing: Style.space(3)
+          id: nextLabels
+          anchors.left: parent.left
+          anchors.right: countdown.left
+          anchors.rightMargin: Style.space(10)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(2)
 
           PText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.svc.playing ? "ADHAN" : "NEXT · " + Model.NAMES[root.svc.next.prayer].toUpperCase()
+            width: parent.width
+            text: card.playing ? "NOW PLAYING" : (card.tomorrow ? "NEXT · TOMORROW" : "NEXT PRAYER")
             color: root.accent
             font.pixelSize: Style.font.caption
             font.bold: true
-            font.letterSpacing: 2
+            font.letterSpacing: Style.space(1)
+          }
+          Row {
+            width: parent.width
+            spacing: Style.space(8)
+            PText {
+              id: nextName
+              text: Model.NAMES[card.prayer] || "Adhan"
+              font.pixelSize: Style.font.display
+              font.bold: true
+              elide: Text.ElideNone
+            }
+            PText {
+              anchors.baseline: nextName.baseline
+              width: Math.max(0, parent.width - nextName.width - parent.spacing)
+              text: Model.ARABIC[card.prayer] || "الأذان"
+              // Arabic text aligns itself right unless told otherwise.
+              horizontalAlignment: Text.AlignLeft
+              color: root.muted
+              font.pixelSize: Style.font.heading
+            }
           }
           PText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Model.ARABIC[root.svc.playing && root.svc.playingPrayer ? root.svc.playingPrayer : root.svc.next.prayer]
-            font.pixelSize: Style.font.heading
-          }
-          PText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Model.clock(root.svc.untilNext)
-            font.pixelSize: Math.round(Style.font.display * 1.5)
-            font.bold: true
-          }
-          PText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "at " + Model.hhmm(root.svc.next.at)
+            width: parent.width
+            text: card.playing ? (card.prayer ? "The call to prayer" : "Test of the adhan") : "at " + Model.hhmm(root.svc.next.at)
             color: root.muted
             font.pixelSize: Style.font.bodySmall
           }
         }
-      }
 
-      // ---------- Playing / test ----------
-      Row {
-        id: playRow
-        width: parent.width
-        spacing: Style.spacing.sm
-        readonly property real cell: (width - spacing) / 2
-
-        PillButton {
-          width: playRow.cell
-          primary: root.svc.playing
-          iconText: root.svc.playing ? Model.Icons.stop : Model.Icons.play
-          text: root.svc.playing ? "Stop adhan" : "Test adhan"
-          onClicked: root.svc.playing ? root.svc.stopAdhan() : root.svc.playAdhan("")
-        }
-        PillButton {
-          width: playRow.cell
-          iconText: root.cfg.notify ? Model.Icons.bell : Model.Icons.bellOff
-          text: root.cfg.notify ? "Notifications on" : "Notifications off"
-          onClicked: root.svc.setSetting("notify", !root.cfg.notify)
-        }
-      }
-
-      PanelSeparator { width: parent.width; foreground: root.fg }
-
-      // ---------- Day header ----------
-      Item {
-        width: parent.width
-        implicitHeight: dayPrev.implicitHeight
-
-        IconButton {
-          id: dayPrev
-          anchors.left: parent.left
-          icon: Model.Icons.chevronLeft
-          tooltipText: "Previous day"
-          onClicked: root.dayOffset = Math.max(-30, root.dayOffset - 1)
-        }
-        ClickSurface {
-          anchors.centerIn: parent
-          width: dayTitle.implicitWidth + Style.space(16)
-          implicitHeight: dayTitle.implicitHeight + Style.space(6)
-          onClicked: root.dayOffset = 0
-          PText {
-            id: dayTitle
-            anchors.centerIn: parent
-            text: root.dayTitle
-            font.bold: true
-          }
-        }
-        IconButton {
+        Column {
+          id: countdown
           anchors.right: parent.right
-          icon: Model.Icons.chevronRight
-          tooltipText: "Next day"
-          onClicked: root.dayOffset = Math.min(30, root.dayOffset + 1)
-        }
-      }
-
-      // ---------- Times ----------
-      Column {
-        id: timesList
-        width: parent.width
-        spacing: Style.space(4)
-
-        readonly property var times: {
-          var _ = root.svc.day
-          var d = new Date()
-          d.setHours(12, 0, 0, 0)
-          d.setDate(d.getDate() + root.dayOffset)
-          return Model.timesFor(d, root.cfg)
-        }
-
-        Repeater {
-          model: Model.PRAYERS
-
-          Card {
-            id: row
-            required property string modelData
-            readonly property bool hasAdhan: Model.ADHAN_PRAYERS.indexOf(modelData) >= 0
-            readonly property bool isNext: root.dayOffset === 0 && root.svc.next.prayer === modelData
-              && root.svc.next.at === timesList.times[modelData]
-            readonly property bool passed: root.dayOffset < 0 || (root.dayOffset === 0 && timesList.times[modelData] <= root.svc.now)
-            width: timesList.width
-            height: Style.space(40)
-            highlighted: isNext
-
-            PText {
-              id: rowIcon
-              anchors.left: parent.left
-              anchors.leftMargin: Style.space(12)
-              anchors.verticalCenter: parent.verticalCenter
-              width: Style.space(22)
-              text: Model.Icons[row.modelData]
-              color: row.isNext ? root.accent : root.muted
-              font.pixelSize: Style.font.subtitle
-            }
-            PText {
-              anchors.left: rowIcon.right
-              anchors.leftMargin: Style.space(8)
-              anchors.verticalCenter: parent.verticalCenter
-              text: Model.NAMES[row.modelData]
-              font.bold: row.isNext
-              opacity: row.passed && !row.isNext ? 0.5 : 1
-            }
-            PText {
-              anchors.horizontalCenter: parent.horizontalCenter
-              anchors.horizontalCenterOffset: Style.space(10)
-              anchors.verticalCenter: parent.verticalCenter
-              text: Model.ARABIC[row.modelData]
-              color: root.muted
-              opacity: row.passed && !row.isNext ? 0.5 : 1
-            }
-            PText {
-              anchors.right: bellButton.left
-              anchors.rightMargin: Style.space(6)
-              anchors.verticalCenter: parent.verticalCenter
-              text: Model.hhmm(timesList.times[row.modelData])
-              font.pixelSize: Style.font.subtitle
-              font.bold: true
-              color: row.isNext ? root.accent : root.fg
-              opacity: row.passed && !row.isNext ? 0.5 : 1
-            }
-            IconButton {
-              id: bellButton
-              anchors.right: parent.right
-              anchors.rightMargin: Style.space(4)
-              anchors.verticalCenter: parent.verticalCenter
-              visible: row.hasAdhan
-              enabled: row.hasAdhan
-              width: Style.space(30)
-              icon: root.cfg.adhan[row.modelData] ? Model.Icons.volume : Model.Icons.bellOff
-              opacity: root.cfg.adhan[row.modelData] ? 1 : 0.45
-              tooltipText: root.cfg.adhan[row.modelData] ? "Adhan on" : "Adhan off"
-              onClicked: root.svc.toggleAdhan(row.modelData)
-            }
-            Item {
-              anchors.right: parent.right
-              width: Style.space(34)
-              visible: !row.hasAdhan
-            }
-          }
-        }
-      }
-
-      PanelSeparator { width: parent.width; foreground: root.fg }
-
-      // ---------- Settings (collapsible) ----------
-      ClickSurface {
-        width: parent.width
-        implicitHeight: settingsHeader.implicitHeight + Style.space(8)
-        onClicked: root.settingsOpen = !root.settingsOpen
-
-        Item {
-          id: settingsHeader
           anchors.verticalCenter: parent.verticalCenter
-          width: parent.width
-          implicitHeight: settingsTitle.implicitHeight
-          PanelSectionHeader {
-            id: settingsTitle
-            text: "Settings"
-            foreground: root.fg
-            fontFamily: root.fontFamily
-            anchors.left: parent.left
+          spacing: Style.space(2)
+          visible: !card.playing
+
+          PText {
+            anchors.right: parent.right
+            text: Model.clock(root.svc.untilNext)
+            font.pixelSize: Math.round(Style.font.display * (root.compact ? 1.15 : 1.35))
+            font.bold: true
+            elide: Text.ElideNone
           }
           PText {
             anchors.right: parent.right
-            anchors.rightMargin: Style.space(6)
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.settingsOpen ? Model.Icons.chevronUp : Model.Icons.chevronDown
+            text: root.svc.untilNext >= 3600000 ? "hours · min · sec" : "min · sec"
             color: root.muted
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideNone
           }
         }
       }
 
-      Column {
+      DayTimeline {
         width: parent.width
-        spacing: Style.space(10)
-        visible: root.settingsOpen
+        visible: !card.playing
+      }
 
-        // Location
-        SectionTitle { title: "Location" }
+      PillButton {
+        width: parent.width
+        visible: card.playing
+        primary: true
+        iconText: Model.Icons.stop
+        text: "Stop adhan"
+        onClicked: root.svc.stopAdhan()
+      }
+    }
+  }
+
+  // Today from Fajr to Isha: one mark per prayer at its time, filled up to
+  // now. The marks carry the prayers' icons, so it reads without labels.
+  component DayTimeline: Item {
+    id: timeline
+    readonly property var times: root.svc.today
+    readonly property real start: times.fajr
+    readonly property real end: times.isha
+    readonly property real dot: Style.space(9)
+    readonly property real inset: Style.space(10)
+    readonly property real span: Math.max(1, width - inset * 2)
+    readonly property real nowAt: Model.fraction(root.svc.now, start, end)
+
+    function xFor(ms) { return inset + span * Model.fraction(ms, start, end) }
+
+    implicitHeight: iconRow.height + gap + dot
+    // Compact drops the icons; the list below names the marks anyway.
+    readonly property real gap: root.compact ? 0 : Style.space(6)
+
+    Item {
+      id: iconRow
+      width: parent.width
+      height: root.compact ? 0 : Style.font.body + Style.space(2)
+      visible: !root.compact
+
+      Repeater {
+        model: Model.PRAYERS
+        PText {
+          required property string modelData
+          readonly property bool isNext: root.svc.next.prayer === modelData && root.svc.next.at === timeline.times[modelData]
+          x: Math.round(timeline.xFor(timeline.times[modelData]) - width / 2)
+          width: implicitWidth
+          text: Model.Icons[modelData]
+          color: isNext ? root.accent : (timeline.times[modelData] <= root.svc.now ? root.fg : root.faint)
+          font.pixelSize: Style.font.body
+          elide: Text.ElideNone
+        }
+      }
+    }
+
+    Rectangle {
+      id: track
+      x: timeline.inset
+      y: iconRow.height + timeline.gap + (timeline.dot - height) / 2
+      width: timeline.span
+      height: Style.space(4)
+      radius: height / 2
+      color: Util.alpha(root.fg, 0.12)
+
+      Rectangle {
+        width: parent.width * timeline.nowAt
+        height: parent.height
+        radius: parent.radius
+        color: root.accent
+      }
+    }
+
+    Repeater {
+      model: Model.PRAYERS
+      Rectangle {
+        required property string modelData
+        readonly property bool passed: timeline.times[modelData] <= root.svc.now
+        readonly property bool isNext: root.svc.next.prayer === modelData && root.svc.next.at === timeline.times[modelData]
+        readonly property real size: isNext ? timeline.dot * 1.3 : timeline.dot
+        x: Math.round(timeline.xFor(timeline.times[modelData]) - size / 2)
+        y: iconRow.height + timeline.gap + (timeline.dot - size) / 2
+        width: size
+        height: size
+        radius: size / 2
+        color: passed ? root.accent : (isNext ? Commons.Color.popups.background : Util.alpha(root.fg, 0.25))
+        border.width: isNext ? Math.max(2, Style.space(2)) : 0
+        border.color: root.accent
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- day header
+
+  readonly property string dayTitle: {
+    if (dayOffset === 0) return "Today"
+    if (dayOffset === 1) return "Tomorrow"
+    if (dayOffset === -1) return "Yesterday"
+    return shownDate.toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "dddd")
+  }
+  readonly property var shownDate: {
+    var _ = ready ? svc.day : ""
+    var d = new Date()
+    d.setHours(12, 0, 0, 0)
+    d.setDate(d.getDate() + dayOffset)
+    return d
+  }
+  readonly property string daySubtitle: shownDate.toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM")
+    + " · " + Model.hijriText(shownDate, cfg.hijriOffset)
+
+  component DayHeader: Item {
+    implicitHeight: Math.max(dayPrev.implicitHeight, dayLabels.implicitHeight + Style.space(8))
+
+    IconButton {
+      id: dayPrev
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      bordered: true
+      icon: Model.Icons.chevronLeft
+      tooltipText: "Previous day"
+      enabled: root.dayOffset > -30
+      onClicked: root.changeDay(-1)
+    }
+
+    ClickSurface {
+      anchors.left: dayPrev.right
+      anchors.right: dayNext.left
+      anchors.margins: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      implicitHeight: dayLabels.implicitHeight + Style.space(8)
+      enabled: root.dayOffset !== 0
+      onClicked: root.dayOffset = 0
+
+      Column {
+        id: dayLabels
+        anchors.centerIn: parent
+        width: parent.width - Style.space(8)
+        spacing: Style.space(1)
+        PText {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: root.dayTitle
+          font.bold: true
+        }
+        PText {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: root.daySubtitle
+          color: root.muted
+          font.pixelSize: Style.font.caption
+        }
+      }
+    }
+
+    IconButton {
+      id: dayNext
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      bordered: true
+      icon: Model.Icons.chevronRight
+      tooltipText: "Next day"
+      enabled: root.dayOffset < 30
+      onClicked: root.changeDay(1)
+    }
+  }
+
+  // ------------------------------------------------------------- times list
+
+  component TimesList: Rectangle {
+    id: list
+    readonly property var times: Model.timesFor(root.shownDate, root.cfg)
+    // The Arabic names go when the panel is too narrow to keep them clear of
+    // the English ones.
+    readonly property bool roomy: width >= Style.space(330)
+
+    implicitHeight: listColumn.implicitHeight + Style.space(8)
+    radius: root.radius
+    color: Util.alpha(root.fg, 0.03)
+    border.width: 1
+    border.color: Util.alpha(root.fg, 0.08)
+
+    Column {
+      id: listColumn
+      anchors.fill: parent
+      anchors.margins: Style.space(4)
+
+      Repeater {
+        model: Model.PRAYERS
+
+        Item {
+          id: row
+          required property string modelData
+          required property int index
+          readonly property real at: list.times[modelData]
+          readonly property bool hasAdhan: Model.ADHAN_PRAYERS.indexOf(modelData) >= 0
+          readonly property bool isNext: root.dayOffset === 0 && root.svc.next.prayer === modelData && root.svc.next.at === at
+          readonly property bool passed: root.dayOffset < 0 || (root.dayOffset === 0 && at <= root.svc.now)
+          readonly property real dim: passed && !isNext ? 0.45 : 1
+
+          width: listColumn.width
+          implicitHeight: Math.max(root.compact ? Style.space(34) : Style.space(42), rowLayout.implicitHeight + Style.space(root.compact ? 6 : 10))
+
+          // Hairline between rows, left out around the highlighted one.
+          Rectangle {
+            visible: row.index > 0 && !row.isNext && list.nextIndex() !== row.index - 1
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: Style.space(10)
+            anchors.rightMargin: Style.space(10)
+            height: 1
+            color: Util.alpha(root.fg, 0.07)
+          }
+
+          Rectangle {
+            anchors.fill: parent
+            visible: row.isNext
+            radius: Math.max(0, root.radius - 2)
+            color: Util.alpha(root.accent, 0.12)
+            border.width: 1
+            border.color: Util.alpha(root.accent, 0.5)
+          }
+
+          RowLayout {
+            id: rowLayout
+            anchors.fill: parent
+            anchors.leftMargin: Style.space(10)
+            anchors.rightMargin: Style.space(4)
+            spacing: Style.space(8)
+
+            PText {
+              Layout.preferredWidth: Style.space(20)
+              horizontalAlignment: Text.AlignHCenter
+              text: Model.Icons[row.modelData]
+              color: row.isNext ? root.accent : root.muted
+              opacity: row.dim
+              font.pixelSize: Style.font.subtitle
+              elide: Text.ElideNone
+            }
+            PText {
+              Layout.fillWidth: true
+              Layout.minimumWidth: Style.space(40)
+              text: Model.NAMES[row.modelData]
+              font.bold: row.isNext
+              opacity: row.dim
+            }
+            Rectangle {
+              visible: row.isNext && !root.svc.playing
+              Layout.alignment: Qt.AlignVCenter
+              implicitWidth: chipText.implicitWidth + Style.space(12)
+              implicitHeight: chipText.implicitHeight + Style.space(4)
+              radius: height / 2
+              color: Util.alpha(root.accent, 0.18)
+              PText {
+                id: chipText
+                anchors.centerIn: parent
+                text: "in " + Model.shortCountdown(root.svc.untilNext)
+                color: root.accent
+                font.pixelSize: Style.font.caption
+                font.bold: true
+                elide: Text.ElideNone
+              }
+            }
+            PText {
+              visible: list.roomy
+              text: Model.ARABIC[row.modelData]
+              color: root.muted
+              opacity: row.dim
+              elide: Text.ElideNone
+            }
+            PText {
+              Layout.preferredWidth: Math.ceil(timeMetrics.advanceWidth) + Style.space(4)
+              horizontalAlignment: Text.AlignRight
+              text: Model.hhmm(row.at)
+              font.pixelSize: Style.font.subtitle
+              font.bold: true
+              color: row.isNext ? root.accent : root.fg
+              opacity: row.dim
+              elide: Text.ElideNone
+            }
+            Item {
+              Layout.preferredWidth: bell.implicitWidth
+              Layout.preferredHeight: bell.implicitHeight
+              IconButton {
+                id: bell
+                anchors.fill: parent
+                visible: row.hasAdhan
+                icon: root.cfg.adhan[row.modelData] ? Model.Icons.volume : Model.Icons.bellOff
+                opacity: root.cfg.adhan[row.modelData] ? (row.passed && !row.isNext ? 0.6 : 1) : 0.4
+                tooltipText: root.cfg.adhan[row.modelData] ? "Adhan on · click to mute" : "Adhan off · click to turn on"
+                onClicked: root.svc.toggleAdhan(row.modelData)
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function nextIndex() {
+      if (root.dayOffset !== 0) return -1
+      return Model.PRAYERS.indexOf(root.svc.next.prayer)
+    }
+
+    TextMetrics {
+      id: timeMetrics
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.subtitle
+      font.bold: true
+      text: "00:00"
+    }
+  }
+
+  // ========================================================= settings page
+
+  Component {
+    id: settingsPage
+
+    Column {
+      spacing: Style.space(18)
+
+      // Location
+      Section {
+        title: "Location"
         FocusField {
           id: cityField
           width: parent.width
@@ -447,7 +719,7 @@ Panel {
           }
           PillButton {
             id: saveLocation
-            width: Style.space(70)
+            anchors.verticalCenter: parent.verticalCenter
             primary: true
             text: "Save"
             onClicked: {
@@ -457,71 +729,94 @@ Panel {
             }
           }
         }
+      }
 
-        // Method
-        SectionTitle { title: "Calculation" }
-        Item {
-          width: parent.width
-          implicitHeight: methodPrev.implicitHeight
-          IconButton {
-            id: methodPrev
-            anchors.left: parent.left
-            bordered: true
-            icon: Model.Icons.chevronLeft
-            onClicked: root.svc.cycleMethod(-1)
-          }
-          PText {
-            anchors.centerIn: parent
-            text: (Model.METHODS[root.cfg.method] || Model.METHODS.morocco).name
-          }
-          IconButton {
-            anchors.right: parent.right
-            bordered: true
-            icon: Model.Icons.chevronRight
-            onClicked: root.svc.cycleMethod(1)
-          }
+      // Calculation
+      Section {
+        title: "Calculation"
+        ChoiceRow {
+          title: "Method"
+          value: root.methodName
+          onStep: function(d) { root.svc.cycleMethod(d) }
         }
-        SwitchRow { title: "Hanafi Asr (later Asr time)"; key: "hanafi" }
-        SwitchRow { title: "Show countdown in the bar"; key: "showLabel" }
+        SwitchRow { title: "Hanafi Asr"; detail: "Later Asr time"; key: "hanafi" }
+        StepperRow {
+          title: "Hijri date"
+          detail: Model.hijriText(new Date(), root.cfg.hijriOffset)
+          unit: Math.abs(root.cfg.hijriOffset) === 1 ? "day" : "days"
+          valueWidth: Style.space(74)
+          value: root.cfg.hijriOffset
+          low: -2; high: 2; step: 1
+          signed: true
+          onBump: function(v) { root.svc.setSetting("hijriOffset", v) }
+        }
+      }
 
+      // Adhan & reminders
+      Section {
+        title: "Adhan & reminders"
+        SwitchRow { title: "Notifications"; detail: "At each prayer time"; key: "notify" }
         StepperRow {
-          title: "Adhan volume"
-          value: root.cfg.volume
-          low: 0; high: 100; step: 10
-          onBump: function(v) { root.svc.setSetting("volume", v) }
-        }
-        StepperRow {
-          title: "Reminder before prayer"
-          detail: root.cfg.reminderMinutes === 0 ? "Off" : "minutes"
+          title: "Reminder"
+          detail: "Before each prayer"
+          unit: "min"
+          zeroText: "Off"
           value: root.cfg.reminderMinutes
           low: 0; high: 60; step: 5
           onBump: function(v) { root.svc.setSetting("reminderMinutes", v) }
         }
+        StepperRow {
+          title: "Adhan volume"
+          unit: "%"
+          value: root.cfg.volume
+          low: 0; high: 100; step: 10
+          onBump: function(v) { root.svc.setSetting("volume", v) }
+        }
+        PillButton {
+          width: parent.width
+          primary: root.svc.playing
+          iconText: root.svc.playing ? Model.Icons.stop : Model.Icons.play
+          text: root.svc.playing ? "Stop adhan" : "Test adhan"
+          onClicked: root.svc.playing ? root.svc.stopAdhan() : root.svc.playAdhan("")
+        }
+      }
 
-        SectionTitle { title: "Adjust times"; detail: "minutes" }
-        Repeater {
+      // Bar
+      Section {
+        title: "Bar"
+        SwitchRow { title: "Countdown in the bar"; detail: "Next prayer and time left"; key: "showLabel" }
+      }
+
+      // Per-prayer offsets
+      Section {
+        title: "Adjust times"
+        detail: "minutes"
+        // Two columns when there is room for them.
+        Grid {
+          id: offsetGrid
+          width: parent.width
+          columns: width >= Style.space(340) ? 2 : 1
+          columnSpacing: Style.space(16)
+          rowSpacing: Style.space(10)
+          readonly property real cell: (width - columnSpacing * (columns - 1)) / columns
+
+          Repeater {
           model: Model.PRAYERS
           StepperRow {
             required property string modelData
+            width: offsetGrid.cell
+            valueWidth: Style.space(36)
             title: Model.NAMES[modelData]
+            detail: Model.hhmm(root.svc.today[modelData])
             value: root.cfg.offsets[modelData]
             low: -30; high: 30; step: 1
             signed: true
             onBump: function(v) { root.svc.setOffset(modelData, v) }
           }
+          }
         }
       }
     }
-  }
-
-  readonly property string dayTitle: {
-    if (dayOffset === 0) return "Today"
-    if (dayOffset === 1) return "Tomorrow"
-    if (dayOffset === -1) return "Yesterday"
-    var _ = ready ? svc.day : ""
-    var d = new Date()
-    d.setDate(d.getDate() + dayOffset)
-    return d.toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM")
   }
 
   // ========================================================== components
@@ -532,45 +827,58 @@ Panel {
     font.family: root.fontFamily
     font.pixelSize: Style.font.body
     elide: Text.ElideRight
+    verticalAlignment: Text.AlignVCenter
   }
 
   component ClickSurface: CursorSurface {
     id: clickSurface
     signal clicked()
     foreground: root.fg
-    hasCursor: clickArea.containsMouse
+    hasCursor: clickSurface.enabled && clickArea.containsMouse
     MouseArea {
       id: clickArea
       anchors.fill: parent
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: clickSurface.clicked()
+      cursorShape: clickSurface.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (clickSurface.enabled) clickSurface.clicked()
     }
   }
 
-  component SectionTitle: Item {
-    id: sectionTitle
+  // A titled group of settings.
+  component Section: Column {
+    id: section
     property string title: ""
     property string detail: ""
+    default property alias rows: sectionBody.data
     width: parent ? parent.width : 0
-    implicitHeight: sectionTitleText.implicitHeight
+    spacing: Style.space(8)
 
-    PanelSectionHeader {
-      id: sectionTitleText
-      text: sectionTitle.title
-      foreground: root.fg
-      fontFamily: root.fontFamily
-      anchors.left: parent.left
+    Item {
+      width: parent.width
+      implicitHeight: sectionTitleText.implicitHeight
+
+      PanelSectionHeader {
+        id: sectionTitleText
+        text: section.title.toUpperCase()
+        foreground: root.fg
+        fontFamily: root.fontFamily
+        anchors.left: parent.left
+      }
+      PText {
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(4)
+        anchors.verticalCenter: parent.verticalCenter
+        visible: section.detail !== ""
+        text: section.detail
+        color: root.muted
+        font.pixelSize: Style.font.caption
+      }
     }
-    PText {
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(6)
-      anchors.verticalCenter: parent.verticalCenter
-      visible: sectionTitle.detail !== ""
-      text: sectionTitle.detail
-      color: root.muted
-      font.pixelSize: Style.font.caption
-      font.bold: true
+
+    Column {
+      id: sectionBody
+      width: parent.width
+      spacing: Style.space(10)
     }
   }
 
@@ -580,7 +888,7 @@ Panel {
     fontFamily: root.fontFamily
     fontSize: Style.font.bodySmall
     iconSize: Style.font.body
-    horizontalPadding: Style.spacing.sm
+    horizontalPadding: Style.space(12)
     verticalPadding: Style.space(7)
     bordered: true
     active: primary
@@ -595,6 +903,7 @@ Panel {
     iconSize: Style.font.body
     horizontalPadding: Style.space(7)
     verticalPadding: Style.space(5)
+    opacity: enabled ? 1 : 0.35
   }
 
   component FocusField: TextField {
@@ -605,48 +914,50 @@ Panel {
     Keys.onEscapePressed: function(event) { focus = false; root.editing = false; event.accepted = true }
   }
 
-  component Card: Rectangle {
-    property bool highlighted: false
-    radius: Style.cornerRadius
-    color: Util.alpha(highlighted ? root.accent : root.fg, highlighted ? 0.1 : 0.035)
-    border.width: 1
-    border.color: Util.alpha(highlighted ? root.accent : root.fg, highlighted ? 0.6 : 0.08)
-    Behavior on color { ColorAnimation { duration: Style.duration(120) } }
-  }
-
-  // Label, optional caption, and a − value + stepper.
-  component StepperRow: Item {
-    id: stepper
+  // Title and caption on the left, whatever control on the right.
+  component LabeledRow: Item {
+    id: labeled
     property string title: ""
     property string detail: ""
+    property Item control: null
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(labeledText.implicitHeight, control ? control.implicitHeight : 0)
+
+    Column {
+      id: labeledText
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.rightMargin: (labeled.control ? labeled.control.width : 0) + Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(1)
+      PText { width: parent.width; text: labeled.title }
+      PText {
+        width: parent.width
+        visible: labeled.detail !== ""
+        text: labeled.detail
+        color: root.muted
+        font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
+  // − value + with an optional unit; the wheel steps it too.
+  component StepperRow: LabeledRow {
+    id: stepper
     property int value: 0
     property int low: 0
     property int high: 100
     property int step: 1
     property bool signed: false
+    property string unit: ""
+    // Shown for 0 instead of the number, e.g. "Off".
+    property string zeroText: ""
+    property real valueWidth: Style.space(62)
     signal bump(int value)
-    width: parent ? parent.width : 0
-    implicitHeight: Math.max(stepperLabels.implicitHeight, stepperControls.implicitHeight)
+    control: stepperControls
 
     function change(delta) {
       stepper.bump(Math.min(stepper.high, Math.max(stepper.low, stepper.value + delta * stepper.step)))
-    }
-
-    Column {
-      id: stepperLabels
-      anchors.left: parent.left
-      anchors.right: stepperControls.left
-      anchors.rightMargin: Style.space(8)
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: Style.space(1)
-      PText { width: parent.width; text: stepper.title }
-      PText {
-        width: parent.width
-        visible: stepper.detail !== ""
-        text: stepper.detail
-        color: root.muted
-        font.pixelSize: Style.font.caption
-      }
     }
 
     Row {
@@ -659,46 +970,87 @@ Panel {
         icon: Model.Icons.minus
         bordered: true
         enabled: stepper.value > stepper.low
-        opacity: enabled ? 1 : 0.35
         onClicked: stepper.change(-1)
       }
       PText {
-        width: Style.space(40)
+        width: stepper.valueWidth
         anchors.verticalCenter: parent.verticalCenter
         horizontalAlignment: Text.AlignHCenter
-        text: (stepper.signed && stepper.value > 0 ? "+" : "") + stepper.value
-        font.pixelSize: Style.font.subtitle
+        text: stepper.zeroText !== "" && stepper.value === 0 ? stepper.zeroText
+          : (stepper.signed && stepper.value > 0 ? "+" : "") + stepper.value
+            + (stepper.unit === "%" ? "%" : stepper.unit !== "" ? " " + stepper.unit : "")
         font.bold: true
-        WheelHandler {
-          onWheel: function(event) { stepper.change(event.angleDelta.y > 0 ? 1 : -1) }
-        }
+        elide: Text.ElideNone
       }
       IconButton {
         icon: Model.Icons.plus
         bordered: true
         enabled: stepper.value < stepper.high
-        opacity: enabled ? 1 : 0.35
         onClicked: stepper.change(1)
+      }
+    }
+
+    WheelHandler {
+      property real travelled: 0
+      onWheel: function(event) {
+        travelled += event.angleDelta.y
+        if (Math.abs(travelled) < 120) return
+        stepper.change(travelled > 0 ? 1 : -1)
+        travelled = 0
       }
     }
   }
 
-  component SwitchRow: ClickSurface {
-    id: switchRow
+  // ‹ value › for a choice from a list.
+  component ChoiceRow: Item {
+    id: choice
     property string title: ""
-    property string key: ""
+    property string value: ""
+    signal step(int direction)
     width: parent ? parent.width : 0
-    implicitHeight: Math.max(switchLabel.implicitHeight, toggle.implicitHeight) + Style.space(4)
-    onClicked: root.svc.setSetting(key, !root.cfg[key])
+    implicitHeight: Math.max(choicePrev.implicitHeight, choiceValue.implicitHeight)
 
     PText {
-      id: switchLabel
+      id: choiceTitle
       anchors.left: parent.left
-      anchors.right: toggle.left
-      anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: switchRow.title
+      text: choice.title
+      elide: Text.ElideNone
     }
+    IconButton {
+      id: choicePrev
+      anchors.left: choiceTitle.right
+      anchors.leftMargin: Style.space(10)
+      anchors.verticalCenter: parent.verticalCenter
+      bordered: true
+      icon: Model.Icons.chevronLeft
+      onClicked: choice.step(-1)
+    }
+    PText {
+      id: choiceValue
+      anchors.left: choicePrev.right
+      anchors.right: choiceNext.left
+      anchors.margins: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignHCenter
+      text: choice.value
+      font.bold: true
+    }
+    IconButton {
+      id: choiceNext
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      bordered: true
+      icon: Model.Icons.chevronRight
+      onClicked: choice.step(1)
+    }
+  }
+
+  component SwitchRow: LabeledRow {
+    id: switchRow
+    property string key: ""
+    control: toggle
+
     ToggleSwitch {
       id: toggle
       anchors.right: parent.right

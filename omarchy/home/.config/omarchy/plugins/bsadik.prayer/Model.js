@@ -47,13 +47,16 @@ var DEFAULT_SETTINGS = {
   volume: 80,
   reminderMinutes: 10,
   notify: true,
-  showLabel: true
+  showLabel: true,
+  // Days to move the computed Hijri date by, to match the local moon sighting.
+  hijriOffset: 0
 }
 
 var SETTING_RANGES = {
   volume: [0, 100],
   reminderMinutes: [0, 60],
-  offset: [-30, 30]
+  offset: [-30, 30],
+  hijriOffset: [-2, 2]
 }
 
 // ------------------------------------------------------------------ maths
@@ -177,6 +180,41 @@ function dayKey(date) {
   return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
 }
 
+// ------------------------------------------------------------------ hijri
+
+var HIJRI_MONTHS = ["Muharram", "Safar", "Rabi\u02bb I", "Rabi\u02bb II", "Jumada I", "Jumada II",
+  "Rajab", "Sha\u02bbban", "Ramadan", "Shawwal", "Dhu al-Qa\u02bbdah", "Dhu al-Hijjah"]
+var HIJRI_MONTHS_AR = ["محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة",
+  "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"]
+
+// The tabular (arithmetic) Islamic calendar date of a local calendar day,
+// moved by `adjust` days. It can differ from a sighted calendar by a day or
+// two, which the user's offset makes up for.
+function hijri(date, adjust) {
+  var day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + (adjust || 0))
+  var jd = Math.floor(julian(day.getFullYear(), day.getMonth() + 1, day.getDate()) + 0.5)
+  var l = jd - 1948440 + 10632
+  var n = Math.floor((l - 1) / 10631)
+  l = l - 10631 * n + 354
+  var j = Math.floor((10985 - l) / 5316) * Math.floor((50 * l) / 17719)
+        + Math.floor(l / 5670) * Math.floor((43 * l) / 15238)
+  l = l - Math.floor((30 - j) / 15) * Math.floor((17719 * j) / 50)
+        - Math.floor(j / 16) * Math.floor((15238 * j) / 43) + 29
+  var month = Math.floor((24 * l) / 709)
+  return { year: 30 * n + j - 30, month: month, day: l - Math.floor((709 * month) / 24) }
+}
+
+function hijriText(date, adjust) {
+  var h = hijri(date, adjust)
+  return h.day + " " + HIJRI_MONTHS[h.month - 1] + " " + h.year
+}
+
+// Where `at` falls between `start` and `end`, from 0 to 1.
+function fraction(at, start, end) {
+  if (!(end > start)) return 0
+  return Math.min(1, Math.max(0, (at - start) / (end - start)))
+}
+
 // ------------------------------------------------------------- validation
 
 function clampInt(value, low, high, fallback) {
@@ -223,7 +261,8 @@ function normalizeSettings(raw) {
     volume: clampInt(s.volume, SETTING_RANGES.volume[0], SETTING_RANGES.volume[1], d.volume),
     reminderMinutes: clampInt(s.reminderMinutes, SETTING_RANGES.reminderMinutes[0], SETTING_RANGES.reminderMinutes[1], d.reminderMinutes),
     notify: typeof s.notify === "boolean" ? s.notify : d.notify,
-    showLabel: typeof s.showLabel === "boolean" ? s.showLabel : d.showLabel
+    showLabel: typeof s.showLabel === "boolean" ? s.showLabel : d.showLabel,
+    hijriOffset: clampInt(s.hijriOffset, SETTING_RANGES.hijriOffset[0], SETTING_RANGES.hijriOffset[1], d.hijriOffset)
   }
 }
 
@@ -239,6 +278,9 @@ var Icons = {
   maghrib: String.fromCodePoint(0xF059B),    // weather-sunset-down
   isha: String.fromCodePoint(0xF0F65),       // weather-night-partly-cloudy
   bell: String.fromCodePoint(0xF009A),
+  cog: String.fromCodePoint(0xF0493),
+  back: String.fromCodePoint(0xF004D),       // arrow-left
+  calendar: String.fromCodePoint(0xF00ED),
   bellOff: String.fromCodePoint(0xF009B),
   volume: String.fromCodePoint(0xF057E),
   stop: String.fromCodePoint(0xF04DB),
@@ -250,4 +292,10 @@ var Icons = {
   chevronUp: String.fromCodePoint(0xF0143),
   chevronLeft: String.fromCodePoint(0xF0141),
   chevronRight: String.fromCodePoint(0xF0142)
+}
+
+if (typeof module !== "undefined") module.exports = {
+  PRAYERS: PRAYERS, ADHAN_PRAYERS: ADHAN_PRAYERS, timesFor: timesFor, hhmm: hhmm, clock: clock,
+  shortCountdown: shortCountdown, normalizeSettings: normalizeSettings, hijri: hijri,
+  hijriText: hijriText, fraction: fraction, DEFAULT_SETTINGS: DEFAULT_SETTINGS
 }
