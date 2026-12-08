@@ -89,7 +89,8 @@ copied into `home/` once by hand.
   timers, a stopwatch with laps, and a pomodoro. The bar shows a live
   countdown; left click opens the panel, middle click starts or pauses the
   pomodoro. Breaks cover every monitor with a full-screen countdown that blocks
-  the desktop (by default 15 min focus, 1 min break, 10 min long break every
+  the desktop (over the blurred wallpaper, with a breathing guide, a tip, and
+  P / S to postpone or skip when those are allowed) (by default 15 min focus, 1 min break, 10 min long break every
   4 sessions, all set on the panel's settings page: the gear, `s`, or
   `omarchy-shell bsadik.focus.panel settings`). Turn off skip and
   postpone to make breaks mandatory; `omarchy-shell bsadik.focus endBreak` is

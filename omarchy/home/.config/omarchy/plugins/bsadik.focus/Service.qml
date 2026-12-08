@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -478,7 +479,47 @@ Item {
     "Roll your neck and loosen your wrists."
   ]
   property int tipIndex: 0
-  onBreakActiveChanged: if (breakActive) tipIndex = Math.floor(Math.random() * breakTips.length)
+  onBreakActiveChanged: {
+    if (!breakActive) return
+    tipIndex = Math.floor(Math.random() * breakTips.length)
+    wallpaperProbe.running = true
+  }
+  // A long break has time for more than one tip.
+  Timer {
+    interval: 20000
+    repeat: true
+    running: root.breakActive && root.pomo.phase === "long"
+    onTriggered: root.tipIndex = (root.tipIndex + 1) % root.breakTips.length
+  }
+
+  // The wallpaper behind the break, blurred. Taken by its real path: the
+  // `current/background` link keeps one name from theme to theme, and an
+  // image cached under it would outlive a theme switch.
+  property string wallpaper: ""
+  Process {
+    id: wallpaperProbe
+    command: ["readlink", "-f", Quickshell.env("HOME") + "/.local/state/omarchy/current/background"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var path = text.trim()
+        root.wallpaper = /^\/[^\n]*\.(png|jpe?g|webp|bmp)$/i.test(path) ? path : ""
+      }
+    }
+  }
+
+  // Breathing: in for four seconds, out for four, while a break is on.
+  property bool inhale: false
+  readonly property bool breathing: breakActive && Style.duration(1000) > 0
+  Timer {
+    interval: 4000
+    repeat: true
+    running: root.breathing
+    triggeredOnStart: true
+    onTriggered: root.inhale = !root.inhale
+    onRunningChanged: if (!running) root.inhale = false
+  }
+
+  readonly property string breakEnds: breakActive ? Qt.formatTime(new Date(pomo.endAt), "HH:mm") : ""
 
   Variants {
     model: Quickshell.screens
@@ -496,160 +537,269 @@ Item {
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-      readonly property color fg: Commons.Color.lock.text
+      readonly property color fg: Commons.Color.foreground
+      readonly property color bg: Commons.Color.background
       readonly property color accent: Commons.Color.accent
       readonly property bool longBreak: root.pomo.phase === "long"
+      readonly property real ringSize: Math.min(width, height) * 0.34
+      readonly property int doneInCycle: longBreak ? root.settings.sessionsBeforeLong
+        : root.pomo.session % root.settings.sessionsBeforeLong
 
       Rectangle {
         id: scrim
         anchors.fill: parent
-        color: Commons.Color.background
+        color: overlay.bg
         opacity: overlay.visible ? 1 : 0
+        clip: true
         focus: true
 
-        // Swallow every key and pointer event so nothing reaches the windows below.
-        Keys.onPressed: function(event) { event.accepted = true }
+        // Swallow every key and pointer event so nothing reaches the windows
+        // below; P and S postpone and skip where that is allowed.
+        Keys.onPressed: function(event) {
+          event.accepted = true
+          if (event.key === Qt.Key_P && root.settings.allowPostpone) root.postponeBreak()
+          else if (event.key === Qt.Key_S && root.settings.allowSkip) root.pomodoroSkip()
+        }
         MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
 
         Behavior on opacity { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
 
-        // Soft accent wash behind the ring.
+        // The wallpaper, soft and dimmed, so the break sits on the desktop
+        // rather than in front of it.
+        Image {
+          id: wallpaperImage
+          anchors.fill: parent
+          anchors.margins: -Style.space(40)
+          visible: false
+          source: root.wallpaper !== "" ? "file://" + root.wallpaper : ""
+          sourceSize.width: 640
+          fillMode: Image.PreserveAspectCrop
+          asynchronous: true
+        }
+        MultiEffect {
+          anchors.fill: wallpaperImage
+          source: wallpaperImage
+          visible: wallpaperImage.status === Image.Ready
+          blurEnabled: true
+          blur: 1
+          blurMax: 64
+          saturation: -0.1
+        }
         Rectangle {
-          width: ringBox.size * 1.35
-          height: width
-          radius: width / 2
-          x: (parent.width - width) / 2
-          y: card.y + ringBox.y + (ringBox.height - height) / 2
-          color: overlay.accent
-          opacity: 0.06
+          anchors.fill: parent
+          color: overlay.bg
+          opacity: wallpaperImage.status === Image.Ready ? 0.78 : 1
         }
 
         Column {
           id: card
           anchors.centerIn: parent
-          spacing: Style.space(28)
+          width: Math.min(parent.width - Style.space(48), Style.space(640))
+          spacing: Style.space(26)
           scale: scrim.opacity < 1 ? 0.97 : 1
           Behavior on scale { NumberAnimation { duration: Style.duration(260); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
 
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: overlay.longBreak ? "LONG BREAK" : "TIME FOR A BREAK"
-            color: overlay.accent
-            font.family: Style.font.family
-            font.pixelSize: Style.font.title
-            font.bold: true
-            font.letterSpacing: 4
+          // Which break, and the invitation.
+          Column {
+            width: parent.width
+            spacing: Style.space(12)
+
+            Rectangle {
+              anchors.horizontalCenter: parent.horizontalCenter
+              width: badge.implicitWidth + Style.space(24)
+              height: badge.implicitHeight + Style.space(10)
+              radius: height / 2
+              color: Util.alpha(overlay.accent, 0.14)
+              border.width: 1
+              border.color: Util.alpha(overlay.accent, 0.4)
+
+              Row {
+                id: badge
+                anchors.centerIn: parent
+                spacing: Style.space(8)
+                BreakText {
+                  text: Model.Icons.coffee
+                  color: overlay.accent
+                  font.pixelSize: Style.font.body
+                }
+                BreakText {
+                  text: overlay.longBreak ? "LONG BREAK" : "SHORT BREAK"
+                  color: overlay.accent
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                  font.letterSpacing: 2
+                }
+              }
+            }
+
+            BreakText {
+              width: parent.width
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.WordWrap
+              text: "Step away for " + Model.minutesLabel(Math.max(1, Math.round(root.pomo.phaseMs / 60000)))
+              font.pixelSize: Math.round(Style.font.display * 1.15)
+              font.bold: true
+            }
           }
 
+          // The countdown ring, with a breathing guide inside it.
           Item {
-            id: ringBox
-            readonly property real size: Math.min(overlay.width, overlay.height) * 0.42
-            width: size
-            height: size
+            width: overlay.ringSize
+            height: width
             anchors.horizontalCenter: parent.horizontalCenter
+
+            Rectangle {
+              anchors.centerIn: parent
+              width: parent.width * 0.86
+              height: width
+              radius: width / 2
+              color: overlay.accent
+              opacity: 0.1
+              scale: root.inhale ? 1 : 0.62
+              Behavior on scale { NumberAnimation { duration: Style.duration(4000); easing.type: Easing.InOutSine } }
+            }
 
             ProgressRing {
               anchors.fill: parent
               progress: root.pomoProgress
-              thickness: Math.max(6, ringBox.size * 0.025)
-              trackColor: Util.alpha(overlay.fg, 0.08)
+              thickness: Math.max(6, overlay.ringSize * 0.03)
+              trackColor: Util.alpha(overlay.fg, 0.1)
               barColor: overlay.accent
             }
 
             Column {
               anchors.centerIn: parent
-              spacing: Style.space(6)
+              spacing: Style.space(4)
 
-              Text {
+              BreakText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                textFormat: Text.PlainText
-                text: "󰅶"
-                color: overlay.accent
-                font.family: Style.font.family
-                font.pixelSize: ringBox.size * 0.1
-              }
-
-              Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                textFormat: Text.PlainText
                 text: Model.clock(root.pomoRemainingMs, true)
-                color: overlay.fg
-                font.family: Style.font.family
-                font.pixelSize: ringBox.size * 0.22
+                font.pixelSize: overlay.ringSize * 0.24
                 font.bold: true
               }
-
-              Text {
+              BreakText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                textFormat: Text.PlainText
-                text: "of " + Model.minutesLabel(Math.round(root.pomo.phaseMs / 60000))
-                color: Util.alpha(overlay.fg, 0.5)
-                font.family: Style.font.family
+                text: root.breathing ? (root.inhale ? "Breathe in" : "Breathe out") : "of " + Model.minutesLabel(Math.round(root.pomo.phaseMs / 60000))
+                color: Util.alpha(overlay.fg, 0.6)
                 font.pixelSize: Style.font.subtitle
               }
             }
           }
 
-          Text {
+          // Something to do with the time.
+          Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: root.breakTips[root.tipIndex]
-            color: Util.alpha(overlay.fg, 0.8)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.heading
+            width: Math.min(parent.width, tipRow.implicitWidth + Style.space(40))
+            height: tipRow.implicitHeight + Style.space(24)
+            radius: Style.cornerRadius
+            color: Util.alpha(overlay.fg, 0.05)
+            border.width: 1
+            border.color: Util.alpha(overlay.fg, 0.1)
+
+            Row {
+              id: tipRow
+              anchors.centerIn: parent
+              spacing: Style.space(12)
+              BreakText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: String.fromCodePoint(0xF0335)
+                color: overlay.accent
+                font.pixelSize: Style.font.heading
+              }
+              BreakText {
+                id: tipText
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, card.width - Style.space(100))
+                wrapMode: Text.WordWrap
+                text: root.breakTips[root.tipIndex]
+                color: Util.alpha(overlay.fg, 0.85)
+                font.pixelSize: Style.font.heading
+              }
+            }
           }
 
-          SessionDots {
+          // Where this break falls in the cycle.
+          Column {
             anchors.horizontalCenter: parent.horizontalCenter
-            count: root.settings.sessionsBeforeLong
-            filled: overlay.longBreak ? root.settings.sessionsBeforeLong : root.pomo.session % root.settings.sessionsBeforeLong
-            color: overlay.accent
-            dotSize: Style.space(8)
+            spacing: Style.space(10)
+
+            SessionDots {
+              anchors.horizontalCenter: parent.horizontalCenter
+              count: root.settings.sessionsBeforeLong
+              filled: overlay.doneInCycle
+              color: overlay.accent
+              dotSize: Style.space(9)
+            }
+            BreakText {
+              anchors.horizontalCenter: parent.horizontalCenter
+              text: overlay.longBreak ? "Cycle complete. Well done."
+                : overlay.doneInCycle + " of " + root.settings.sessionsBeforeLong + " sessions before the long break"
+              color: Util.alpha(overlay.fg, 0.55)
+              font.pixelSize: Style.font.bodySmall
+            }
           }
 
-          Row {
+          Column {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Style.space(10)
             visible: root.settings.allowPostpone || root.settings.allowSkip
 
-            Button {
-              visible: root.settings.allowPostpone
-              text: "Postpone " + root.settings.postponeMinutes + " min"
-              iconText: "󰃲"
-              bordered: true
-              foreground: overlay.fg
-              fontFamily: Style.font.family
-              horizontalPadding: Style.space(16)
-              verticalPadding: Style.space(9)
-              onClicked: root.postponeBreak()
+            Row {
+              anchors.horizontalCenter: parent.horizontalCenter
+              spacing: Style.space(12)
+
+              Button {
+                visible: root.settings.allowPostpone
+                text: "Postpone " + root.settings.postponeMinutes + " min"
+                iconText: Model.Icons.snooze
+                bordered: true
+                foreground: overlay.fg
+                fontFamily: Style.font.family
+                horizontalPadding: Style.space(20)
+                verticalPadding: Style.space(10)
+                onClicked: root.postponeBreak()
+              }
+
+              Button {
+                visible: root.settings.allowSkip
+                text: "Skip break"
+                iconText: Model.Icons.skip
+                bordered: true
+                foreground: overlay.fg
+                fontFamily: Style.font.family
+                horizontalPadding: Style.space(20)
+                verticalPadding: Style.space(10)
+                onClicked: root.pomodoroSkip()
+              }
             }
 
-            Button {
-              visible: root.settings.allowSkip
-              text: "Skip break"
-              iconText: "󰒭"
-              bordered: true
-              foreground: overlay.fg
-              fontFamily: Style.font.family
-              horizontalPadding: Style.space(16)
-              verticalPadding: Style.space(9)
-              onClicked: root.pomodoroSkip()
+            BreakText {
+              anchors.horizontalCenter: parent.horizontalCenter
+              text: [root.settings.allowPostpone ? "P to postpone" : "", root.settings.allowSkip ? "S to skip" : ""]
+                .filter(function(s) { return s !== "" }).join("  ·  ")
+              color: Util.alpha(overlay.fg, 0.4)
+              font.pixelSize: Style.font.caption
             }
           }
         }
 
-        Text {
+        BreakText {
           anchors.bottom: parent.bottom
           anchors.bottomMargin: Style.space(28)
           anchors.horizontalCenter: parent.horizontalCenter
-          textFormat: Text.PlainText
-          text: root.pomo.completedToday === 1 ? "1 focus session today" : root.pomo.completedToday + " focus sessions today"
-          color: Util.alpha(overlay.fg, 0.35)
-          font.family: Style.font.family
+          text: "Back to focus at " + root.breakEnds + "  ·  "
+            + (root.pomo.completedToday === 1 ? "1 focus session today" : root.pomo.completedToday + " focus sessions today")
+          color: Util.alpha(overlay.fg, 0.45)
           font.pixelSize: Style.font.body
         }
       }
     }
+  }
+
+  component BreakText: Text {
+    textFormat: Text.PlainText
+    color: Commons.Color.foreground
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
   }
 }
