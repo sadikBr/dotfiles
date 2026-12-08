@@ -37,6 +37,8 @@ if [[ $url =~ ^https?://(open|play)\.spotify\.com/ ]]; then
     exit 3
   fi
   cd -- "$folder" || exit 1
+  # Without a terminal it wraps at 80 columns, splitting long titles.
+  export COLUMNS=1000
   # Exec'd, so stopping this process stops the download. spotDL prints
   #   Downloaded "Artist - Title": https://…   for each track it saves.
   exec spotdl download "$url" --format mp3 --simple-tui \
