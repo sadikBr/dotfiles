@@ -30,6 +30,7 @@ Item {
   property var timers: []
   property var stopwatch: Model.normalizeStopwatch({})
   property var pomo: Model.normalizePomodoro({})
+  property var downloads: []
 
   // Set by an open panel showing the stopwatch so hundredths tick smoothly.
   property int fastTickRequests: 0
@@ -86,7 +87,8 @@ Item {
       todos: todos,
       timers: timers,
       stopwatch: stopwatch,
-      pomodoro: pomo
+      pomodoro: pomo,
+      downloads: downloads
     }, null, 2))
   }
 
@@ -99,7 +101,9 @@ Item {
     timers = Model.normalizeTimers(data.timers)
     stopwatch = Model.normalizeStopwatch(data.stopwatch)
     pomo = Model.normalizePomodoro(data.pomodoro)
+    downloads = Model.normalizeDownloads(data.downloads)
     loaded = true
+    startNextDownload()
     tick()
   }
 
@@ -425,6 +429,191 @@ Item {
     commit()
   }
 
+  // -------------------------------------------------------------- downloads
+  //
+  // One at a time, through media-download beside this file. The list is
+  // saved; the live progress of the one running is kept apart so it doesn't
+  // rewrite the state file several times a second.
+
+  readonly property string downloadScript: decodeURIComponent(String(Qt.resolvedUrl("media-download")).replace(/^file:\/\//, ""))
+  property string downloadDir: Quickshell.env("HOME") + "/Downloads"
+  property string activeDownload: ""
+  property real dlPercent: 0
+  property string dlSpeed: ""
+  property string dlEta: ""
+  property string dlLastError: ""
+  property string dlFile: ""
+  property bool dlCancelling: false
+  readonly property int activeDownloads: {
+    var n = 0
+    for (var i = 0; i < downloads.length; i++)
+      if (downloads[i].state === "queued" || downloads[i].state === "running") n++
+    return n
+  }
+
+  Process {
+    running: true
+    command: ["xdg-user-dir", "DOWNLOAD"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var dir = text.trim()
+        if (/^\/[^\n]+$/.test(dir) && dir !== Quickshell.env("HOME")) root.downloadDir = dir
+      }
+    }
+  }
+
+  function findDownload(id) {
+    for (var i = 0; i < downloads.length; i++) if (downloads[i].id === id) return downloads[i]
+    return null
+  }
+
+  function updateDownload(id, change) {
+    downloads = downloads.map(function(d) { return d.id === id ? Object.assign({}, d, change) : d })
+    commit()
+  }
+
+  // Returns false for something that isn't a link.
+  function addDownload(url, mode) {
+    var clean = String(url || "").trim()
+    if (!Model.isMediaUrl(clean)) return false
+    // Spotify only gives audio.
+    var kind = Model.mediaSite(clean).key === "spotify" ? "audio" : (mode === "audio" ? "audio" : "video")
+    var item = { id: Model.newId(), url: clean, mode: kind, title: "", state: "queued", file: "", error: "" }
+    // Newest on top; the oldest finished ones make room.
+    var next = [item].concat(downloads)
+    while (next.length > Model.MAX_DOWNLOADS) {
+      var drop = -1
+      for (var i = next.length - 1; i >= 0; i--)
+        if (next[i].state !== "queued" && next[i].state !== "running") { drop = i; break }
+      if (drop < 0) return false
+      next.splice(drop, 1)
+    }
+    downloads = next
+    commit()
+    startNextDownload()
+    return true
+  }
+
+  function startNextDownload() {
+    if (!loaded || downloadProc.running) return
+    // Oldest queued first.
+    var next = null
+    for (var i = downloads.length - 1; i >= 0; i--) if (downloads[i].state === "queued") { next = downloads[i]; break }
+    if (!next) return
+    activeDownload = next.id
+    dlPercent = 0
+    dlSpeed = ""
+    dlEta = ""
+    dlLastError = ""
+    dlFile = ""
+    dlCancelling = false
+    updateDownload(next.id, { state: "running", error: "" })
+    downloadProc.command = [downloadScript, next.mode, String(settings.videoHeight),
+      settings.browserLogin ? "1" : "0", downloadDir, "--", next.url]
+    downloadProc.running = true
+  }
+
+  function downloadLine(line) {
+    var progress = Model.parseProgress(line)
+    if (progress) {
+      dlPercent = progress.percent
+      dlSpeed = progress.speed
+      dlEta = progress.eta
+      return
+    }
+    if (line.indexOf("TITLE ") === 0) {
+      var title = Model.cleanText(line.slice(6), 200)
+      if (title !== "") updateDownload(activeDownload, { title: title })
+    } else if (line.indexOf("FILE ") === 0) {
+      var file = line.slice(5).trim()
+      if (file.charAt(0) === "/") dlFile = file
+    } else if (/^ERROR:? /.test(line)) {
+      // yt-dlp: "ERROR: [youtube] abc: Video unavailable"
+      dlLastError = Model.cleanText(line.replace(/^ERROR:? /, "").replace(/^\[[^\]]*\] /, ""), 300)
+    } else {
+      // spotDL: Downloaded "Artist - Title": https://…
+      var saved = /^Downloaded "(.+)":/.exec(line)
+      if (saved) {
+        var name = Model.cleanText(saved[1], 200)
+        updateDownload(activeDownload, { title: name })
+        if (name.indexOf("/") < 0) dlFile = root.downloadDir + "/" + name + ".mp3"
+      } else if (/(LookupError|AudioProviderError|Traceback)/.test(line)) {
+        dlLastError = Model.cleanText(line, 300)
+      }
+    }
+  }
+
+  function downloadExited(code) {
+    var id = activeDownload
+    var item = findDownload(id)
+    activeDownload = ""
+    if (item) {
+      var name = item.title || Model.mediaSite(item.url).label
+      if (dlCancelling) {
+        updateDownload(id, { state: "cancelled" })
+      } else if (code === 0 && dlFile !== "") {
+        updateDownload(id, { state: "done", file: dlFile, error: "" })
+        notify("Downloaded", name, "normal")
+      } else {
+        var error = dlLastError || "The download didn't finish"
+        if (/log ?in|sign ?in|cookies|private|rate.?limit/i.test(error) && !settings.browserLogin)
+          error += " · Try turning on \"Use my browser's login\" in settings"
+        updateDownload(id, { state: "failed", error: error })
+        notify("Download failed", name + ": " + error, "normal")
+      }
+    }
+    startNextDownload()
+  }
+
+  Process {
+    id: downloadProc
+    stdout: SplitParser { onRead: function(line) { root.downloadLine(line) } }
+    onExited: function(code) { root.downloadExited(code) }
+  }
+
+  function cancelDownload(id) {
+    var item = findDownload(id)
+    if (!item) return
+    if (item.state === "running" && activeDownload === id) {
+      dlCancelling = true
+      // The script exec'd the downloader, so this stops it.
+      downloadProc.signal(15)
+    } else if (item.state === "queued") {
+      updateDownload(id, { state: "cancelled" })
+    }
+  }
+
+  function retryDownload(id) {
+    var item = findDownload(id)
+    if (!item || item.state === "queued" || item.state === "running") return
+    updateDownload(id, { state: "queued", error: "" })
+    startNextDownload()
+  }
+
+  function removeDownload(id) {
+    var item = findDownload(id)
+    if (!item) return
+    if (item.state === "running") { cancelDownload(id); return }
+    downloads = downloads.filter(function(d) { return d.id !== id })
+    commit()
+  }
+
+  function clearFinishedDownloads() {
+    downloads = downloads.filter(function(d) { return d.state === "queued" || d.state === "running" })
+    commit()
+  }
+
+  function openDownload(id) {
+    var item = findDownload(id)
+    if (item && item.file) Quickshell.execDetached(["xdg-open", item.file])
+  }
+
+  function showDownloadFolder(id) {
+    var item = findDownload(id)
+    var file = item && item.file ? item.file : ""
+    Quickshell.execDetached(["xdg-open", file ? file.slice(0, file.lastIndexOf("/")) || "/" : downloadDir])
+  }
+
   // ------------------------------------------------------------- side effects
 
   function notify(title, body, urgency) {
@@ -442,6 +631,7 @@ Item {
   //   omarchy-shell bsadik.focus addTodo "Buy milk"
   //   omarchy-shell bsadik.focus addTimer 10 "Tea"
   //   omarchy-shell bsadik.focus stopwatch|lap|resetStopwatch
+  //   omarchy-shell bsadik.focus download "https://youtu.be/…" video|audio
 
   ShellIpc {
     target: "bsadik.focus"
@@ -455,6 +645,8 @@ Item {
     function addTodo(text: string): void { root.addTodo(text) }
     function addTimer(minutes: int, label: string): void { root.addTimer(minutes, label) }
     function stopwatch(): void { root.stopwatchToggle() }
+    // omarchy-shell bsadik.focus download "https://…" video|audio
+    function download(url: string, mode: string): string { return root.addDownload(url, mode) ? "queued" : "not a link" }
     function lap(): void { root.stopwatchLap() }
     function resetStopwatch(): void { root.stopwatchReset() }
     // Ends a break even in strict mode: the escape hatch from a TTY.

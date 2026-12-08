@@ -1,0 +1,86 @@
+#!/bin/bash
+# Download a video or its audio from a link, for the Downloads tab of the
+# Focus panel. Also works on its own:
+#
+#   media-download <video|audio> <max-height|0> <cookies 0|1> <folder> -- <url>
+#
+# YouTube, Instagram, TikTok and the rest go through yt-dlp. Spotify's audio
+# is locked, so a Spotify link goes through spotDL, which fetches the same
+# track from YouTube Music with Spotify's tags and cover.
+#
+# yt-dlp prints one line per event for the panel to read:
+#   TITLE <title>     PROGRESS <percent>|<speed>|<eta>     FILE <path>
+#   ERROR: <message>  (and whatever else it prints)
+# This script's own problems come out as "ERROR <message>".
+
+set -u
+
+usage() { echo "ERROR usage: media-download <video|audio> <max-height> <cookies 0|1> <folder> -- <url>"; exit 2; }
+(( $# == 6 )) && [[ $5 == "--" ]] || usage
+
+mode=$1 height=$2 cookies=$3 folder=$4 url=$6
+[[ $mode == video || $mode == audio ]] || usage
+[[ $height =~ ^[0-9]{1,4}$ ]] || usage
+[[ $cookies == 0 || $cookies == 1 ]] || usage
+[[ $folder == /* ]] || usage
+# A web link and nothing else: no spaces, no option-looking text.
+[[ ${#url} -le 2048 && $url =~ ^https?://[^[:space:]]+$ ]] || { echo "ERROR That isn't a web link"; exit 2; }
+
+mkdir -p -- "$folder" || { echo "ERROR Can't create $folder"; exit 1; }
+export PATH="$HOME/.local/bin:$PATH"
+
+# --------------------------------------------------------------- Spotify
+
+if [[ $url =~ ^https?://(open|play)\.spotify\.com/ ]]; then
+  if ! command -v spotdl >/dev/null; then
+    echo "ERROR Spotify links need spotDL: run  uv tool install spotdl"
+    exit 3
+  fi
+  cd -- "$folder" || exit 1
+  # Exec'd, so stopping this process stops the download. spotDL prints
+  #   Downloaded "Artist - Title": https://…   for each track it saves.
+  exec spotdl download "$url" --format mp3 --simple-tui \
+    --output "{artists} - {title}.{output-ext}" 2>&1
+fi
+
+# ---------------------------------------------------------------- yt-dlp
+
+command -v yt-dlp >/dev/null || { echo "ERROR yt-dlp isn't installed"; exit 3; }
+
+args=(
+  --newline --no-simulate --progress --no-playlist --no-warnings
+  --progress-template "download:PROGRESS %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s"
+  --print "before_dl:TITLE %(title)s"
+  --print "after_move:FILE %(filepath)s"
+  -P "$folder" -o "%(title).150B.%(ext)s"
+)
+
+if [[ $mode == audio ]]; then
+  args+=(-x --audio-format mp3 --audio-quality 0 --embed-thumbnail --embed-metadata)
+else
+  # MP4 with H.264 where offered, so it plays anywhere.
+  if (( height > 0 )); then
+    args+=(-f "bv*[height<=$height]+ba/b[height<=$height]/bv*+ba/b")
+  else
+    args+=(-f "bv*+ba/b")
+  fi
+  args+=(-S "vcodec:h264,acodec:m4a" --merge-output-format mp4 --embed-metadata)
+fi
+
+# Log in as the browser does, for posts that need an account (opt-in).
+if [[ $cookies == 1 ]]; then
+  browser=$(omarchy-cmd-default-browser 2>/dev/null)
+  case $browser in
+    zen*) spec="firefox:$HOME/.zen" ; [[ -d $HOME/.config/zen ]] && spec="firefox:$HOME/.config/zen" ;;
+    firefox*|librewolf*) spec=firefox ;;
+    brave*) spec=brave ;;
+    google-chrome*) spec=chrome ;;
+    vivaldi*) spec=vivaldi ;;
+    chromium*|*) spec=chromium ;;
+  esac
+  args+=(--cookies-from-browser "$spec")
+fi
+
+# Exec'd, so stopping this process stops the download; yt-dlp's own errors
+# come out as "ERROR: …".
+exec yt-dlp "${args[@]}" -- "$url" 2>&1

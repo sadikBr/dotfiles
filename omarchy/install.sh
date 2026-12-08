@@ -137,6 +137,13 @@ if ((!files_only)); then
 
   say "Downloading the Madina adhan for the prayer times plugin"
   install_madina_adhan || echo "Could not download it; the plugin plays its bundled adhan until you run ./install.sh again." >&2
+
+  # The Focus panel's downloader fetches Spotify links with spotDL, which has
+  # no Arch package to match; uv keeps it in ~/.local/bin, for this user only.
+  if ! command -v spotdl >/dev/null && [[ ! -x $HOME/.local/bin/spotdl ]]; then
+    say "Installing spotDL for Spotify links in the Focus downloader"
+    uv tool install spotdl || echo "Could not install it; Spotify links will say so until it is." >&2
+  fi
 fi
 
 say "Copying config files"

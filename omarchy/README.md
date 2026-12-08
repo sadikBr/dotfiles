@@ -103,6 +103,16 @@ copied into `home/` once by hand.
   waiting, a focus dial with today's totals, laps flagged fastest and slowest,
   and a todo progress bar. It tightens up on short screens and drops the tab
   names when narrow.
+  Its Downloads tab saves videos (MP4, up to the quality set in settings) or
+  their audio (MP3 with cover and tags) from a link: YouTube, Instagram,
+  TikTok and everything else yt-dlp knows. A link on the clipboard fills in
+  when the tab opens. Spotify links go through spotDL, which fetches the same
+  track from YouTube Music (`install.sh` installs it with `uv tool install
+  spotdl`). Downloads run in a queue in the background, survive a shell
+  restart, and land in `~/Downloads`. "Use my browser's login" (off by
+  default) lets yt-dlp read the default browser's cookies for posts that need
+  an account. From a terminal: `omarchy-shell bsadik.focus download "<url>"
+  video|audio`, or `media-download` in the plugin folder on its own.
 - `plugins/bsadik.prayer`: prayer times beside the clock. The bar shows the
   next prayer and a countdown; the panel lists the day's times (arrows browse
   other days) with a per-prayer adhan toggle. Times are computed offline from

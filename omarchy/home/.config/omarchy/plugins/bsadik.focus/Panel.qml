@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Io
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
@@ -11,7 +12,7 @@ import "Model.js" as Model
 // which owns the state and keeps the clocks running.
 //
 //   omarchy-shell bsadik.focus.panel open | close | toggle | settings
-//   omarchy-shell bsadik.focus.panel tab focus|timers|stopwatch|todos
+//   omarchy-shell bsadik.focus.panel tab focus|timers|stopwatch|todos|downloads
 Panel {
   id: root
   moduleName: "bsadik.focus"
@@ -66,7 +67,8 @@ Panel {
     { value: "focus", label: "Focus", icon: Model.Icons.focus },
     { value: "timers", label: "Timers", icon: Model.Icons.timer },
     { value: "stopwatch", label: "Stopwatch", icon: Model.Icons.stopwatch },
-    { value: "todos", label: "Todos", icon: Model.Icons.todo }
+    { value: "todos", label: "Todos", icon: Model.Icons.todo },
+    { value: "downloads", label: "Downloads", icon: Model.Icons.download }
   ]
 
   function cycleTab(delta) {
@@ -80,6 +82,7 @@ Panel {
     if (!ready) return ""
     if (value === "timers") return svc.timers.length > 0 ? String(svc.timers.length) : ""
     if (value === "todos") return svc.openTodoCount > 0 ? String(svc.openTodoCount) : ""
+    if (value === "downloads") return svc.activeDownloads > 0 ? String(svc.activeDownloads) : ""
     return ""
   }
   // Whether something is running on a tab.
@@ -88,6 +91,7 @@ Panel {
     if (value === "focus") return pomo.active && pomo.running
     if (value === "timers") return svc.nextTimer !== null || svc.anyRinging
     if (value === "stopwatch") return svc.stopwatch.running
+    if (value === "downloads") return svc.activeDownload !== ""
     return false
   }
 
@@ -102,7 +106,10 @@ Panel {
     holdingFastTick = wantsFastTick
   }
 
-  onOpenedChanged: if (!opened) { editing = false; page = "main" }
+  onOpenedChanged: {
+    if (!opened) { editing = false; page = "main" }
+    else if (tab === "downloads") clipboardProbe.running = true
+  }
 
   ShellIpc {
     target: "bsadik.focus.panel"
@@ -113,7 +120,7 @@ Panel {
       root.open()
       Qt.callLater(function() { root.page = "settings" })
     }
-    // Opens on a tab: focus, timers, stopwatch or todos.
+    // Opens on a tab: focus, timers, stopwatch, todos or downloads.
     function tab(name: string): void {
       for (var i = 0; i < root.tabs.length; i++) {
         if (root.tabs[i].value !== name) continue
@@ -194,10 +201,11 @@ Panel {
       onTextKey: function(t) {
         if (root.page !== "main") return
         if (t === " ") root.primaryAction()
-        else if (t >= "1" && t <= "4") root.tab = root.tabs[Number(t) - 1].value
+        else if (t >= "1" && t <= String(root.tabs.length)) root.tab = root.tabs[Number(t) - 1].value
         else if (t === "s") root.page = "settings"
         else if (t === "n" && root.tab === "todos" && root.todoInput) root.todoInput.forceActiveFocus()
         else if (t === "n" && root.tab === "timers" && root.timerInput) root.timerInput.forceActiveFocus()
+        else if (t === "n" && root.tab === "downloads" && root.linkInput) root.linkInput.forceActiveFocus()
         else if (t === "l" && root.tab === "stopwatch" && root.ready) root.svc.stopwatchLap()
         else if (t === "r" && root.tab === "stopwatch" && root.ready) root.svc.stopwatchReset()
       }
@@ -234,7 +242,8 @@ Panel {
             sourceComponent: root.page === "settings" ? settingsPage
               : root.tab === "focus" ? focusPage
               : root.tab === "timers" ? timersPage
-              : root.tab === "stopwatch" ? stopwatchPage : todosPage
+              : root.tab === "stopwatch" ? stopwatchPage
+              : root.tab === "todos" ? todosPage : downloadsPage
           }
 
           PText {
@@ -264,6 +273,11 @@ Panel {
       return svc.timers.length === 0 ? "No timers" : running + " of " + svc.timers.length + " running"
     }
     if (tab === "stopwatch") return svc.stopwatch.running ? "Running" : (svc.stopwatchMs > 0 ? "Paused" : "Ready")
+    if (tab === "downloads") {
+      if (svc.activeDownload !== "") return "Downloading · " + Math.round(svc.dlPercent) + "%"
+        + (svc.activeDownloads > 1 ? " · " + (svc.activeDownloads - 1) + " waiting" : "")
+      return "YouTube, Instagram, TikTok, Spotify and more"
+    }
     var open = svc.openTodoCount
     return open === 0 ? (svc.todos.length ? "All done" : "Nothing to do") : (open === 1 ? "1 thing to do" : open + " things to do")
   }
@@ -357,7 +371,9 @@ Panel {
       x: tabBar.inset
       y: tabBar.inset
       width: tabBar.width - tabBar.inset * 2
-      readonly property real cell: width / root.tabs.length
+      // The current tab takes two shares and shows its name; the rest are
+      // icons, so five tabs fit at any width.
+      readonly property real share: width / (root.tabs.length + 1)
 
       Repeater {
         model: root.tabs
@@ -368,8 +384,9 @@ Panel {
           required property int index
           readonly property bool current: root.tab === modelData.value
           readonly property string badge: root.tabBadge(modelData.value)
-          width: tabRow.cell
+          width: current ? tabRow.share * 2 : tabRow.share
           height: Style.space(root.compact ? 30 : 34)
+          Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
           Rectangle {
             anchors.fill: parent
@@ -393,7 +410,7 @@ Panel {
               elide: Text.ElideNone
             }
             PText {
-              visible: !root.narrow
+              visible: tabCell.current
               anchors.verticalCenter: parent.verticalCenter
               text: tabCell.modelData.label
               color: tabCell.current ? root.fg : root.muted
@@ -437,6 +454,11 @@ Panel {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.tab = tabCell.modelData.value
+          }
+
+          PanelToolTip {
+            visible: tabMouse.containsMouse && !tabCell.current
+            text: tabCell.modelData.label + "  " + (tabCell.index + 1)
           }
         }
       }
@@ -1128,6 +1150,330 @@ Panel {
     }
   }
 
+  // ------------------------------------------------------------- Downloads
+
+  property Item linkInput: null
+  property string downloadMode: "video"
+  // A link waiting on the clipboard fills the field when the tab opens.
+  onTabChanged: if (tab === "downloads" && opened) clipboardProbe.running = true
+  Process {
+    id: clipboardProbe
+    command: ["wl-paste", "--no-newline", "--type", "text"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var url = text.trim()
+        if (root.linkInput && root.linkInput.text === "" && Model.isMediaUrl(url)) {
+          // Not one already in the list.
+          var known = root.ready && root.svc.downloads.some(function(d) { return d.url === url })
+          if (!known) {
+            root.linkInput.text = url
+            root.linkInput.selectAll()
+          }
+        }
+      }
+    }
+  }
+  property bool pasteRequested: false
+  Process {
+    id: pasteProc
+    command: ["wl-paste", "--no-newline", "--type", "text"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var value = text.trim()
+        if (root.linkInput && value.length <= Model.MAX_URL_LENGTH) root.linkInput.text = value
+      }
+    }
+  }
+
+  function startDownload() {
+    if (!ready || !linkInput) return
+    if (svc.addDownload(linkInput.text, downloadMode)) {
+      linkInput.text = ""
+      linkInput.focus = false
+    } else {
+      linkInput.forceActiveFocus()
+    }
+  }
+
+  Component {
+    id: downloadsPage
+
+    Column {
+      spacing: root.gap
+
+      HeroCard {
+        width: parent.width
+        live: root.svc.activeDownload !== ""
+
+        Column {
+          width: parent.width
+          spacing: Style.space(10)
+
+          Row {
+            id: linkRow
+            width: parent.width
+            spacing: Style.spacing.sm
+
+            FocusField {
+              id: linkField
+              width: linkRow.width - pasteButton.width - linkRow.spacing
+              placeholderText: "Paste a link"
+              maximumLength: Model.MAX_URL_LENGTH
+              Component.onCompleted: root.linkInput = linkField
+              Component.onDestruction: if (root.linkInput === linkField) root.linkInput = null
+              onAccepted: root.startDownload()
+            }
+            PillButton {
+              id: pasteButton
+              width: Style.space(44)
+              iconText: Model.Icons.paste
+              tooltipText: "Paste"
+              onClicked: pasteProc.running = true
+            }
+          }
+
+          // What the link is, and what will come of it.
+          Row {
+            id: linkInfo
+            width: parent.width
+            spacing: Style.space(8)
+            readonly property string url: root.linkInput ? root.linkInput.text.trim() : ""
+            readonly property bool valid: Model.isMediaUrl(url)
+            readonly property var site: Model.mediaSite(url)
+            readonly property bool spotify: site.key === "spotify"
+
+            PText {
+              anchors.verticalCenter: parent.verticalCenter
+              text: linkInfo.url === "" ? Model.Icons.link : (linkInfo.valid ? linkInfo.site.icon : Model.Icons.error)
+              color: linkInfo.valid ? root.accent : root.muted
+              elide: Text.ElideNone
+            }
+            PText {
+              width: linkInfo.width - Style.space(30)
+              anchors.verticalCenter: parent.verticalCenter
+              text: linkInfo.url === "" ? "YouTube, Instagram, TikTok, Spotify and more"
+                : !linkInfo.valid ? "That doesn't look like a link"
+                : linkInfo.spotify ? "Spotify · audio only, as MP3 with its cover"
+                : linkInfo.site.label + " · " + (root.downloadMode === "audio" ? "audio as MP3"
+                  : "video as MP4, " + (root.cfg.videoHeight === 0 ? "best quality" : "up to " + root.cfg.videoHeight + "p"))
+              color: root.muted
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Row {
+            id: modeRow
+            width: parent.width
+            spacing: Style.spacing.sm
+            readonly property real cell: (width - spacing * 2) / 4
+            readonly property bool audioOnly: Model.mediaSite(root.linkInput ? root.linkInput.text.trim() : "").key === "spotify"
+
+            PillButton {
+              width: modeRow.cell
+              iconText: Model.Icons.video
+              text: root.narrow ? "" : "Video"
+              tooltipText: "Video"
+              active: root.downloadMode === "video" && !modeRow.audioOnly
+              enabled: !modeRow.audioOnly
+              onClicked: root.downloadMode = "video"
+            }
+            PillButton {
+              width: modeRow.cell
+              iconText: Model.Icons.musicNote
+              text: root.narrow ? "" : "Audio"
+              tooltipText: "Audio"
+              active: root.downloadMode === "audio" || modeRow.audioOnly
+              onClicked: root.downloadMode = "audio"
+            }
+            PillButton {
+              width: modeRow.cell * 2
+              primary: true
+              iconText: Model.Icons.download
+              text: "Download"
+              enabled: root.linkInput !== null && Model.isMediaUrl(root.linkInput.text)
+              onClicked: root.startDownload()
+            }
+          }
+        }
+      }
+
+      Section {
+        title: "Downloads"
+        detail: root.svc.downloads.length > 0 ? String(root.svc.downloads.length) : ""
+
+        Group {
+          width: parent.width
+
+          EmptyState {
+            visible: root.svc.downloads.length === 0
+            icon: Model.Icons.download
+            text: "Copy a link, open this tab and press Enter. The link on your clipboard fills in by itself."
+          }
+
+          Repeater {
+            model: root.svc.downloads
+
+            GroupRow {
+              id: dlRow
+              required property var modelData
+              readonly property bool running: modelData.state === "running"
+              readonly property bool failed: modelData.state === "failed"
+              readonly property var site: Model.mediaSite(modelData.url)
+              implicitHeight: dlInfo.implicitHeight + Style.space(root.compact ? 14 : 18)
+
+              // Site, in a round badge.
+              Rectangle {
+                id: dlBadge
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(10)
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(root.compact ? 30 : 34)
+                height: width
+                radius: width / 2
+                color: Util.alpha(dlRow.failed ? root.urgent : root.accent, dlRow.modelData.state === "done" || dlRow.running ? 0.16 : 0.08)
+                PText {
+                  anchors.centerIn: parent
+                  text: dlRow.failed ? Model.Icons.error : dlRow.site.icon
+                  color: dlRow.failed ? root.urgent : (dlRow.modelData.state === "cancelled" ? root.muted : root.accent)
+                  font.pixelSize: Style.font.body
+                  elide: Text.ElideNone
+                }
+              }
+
+              Column {
+                id: dlInfo
+                anchors.left: dlBadge.right
+                anchors.leftMargin: Style.space(10)
+                anchors.right: dlButtons.left
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(3)
+
+                PText {
+                  width: parent.width
+                  text: dlRow.modelData.title || dlRow.modelData.url.replace(/^https?:\/\/(www\.)?/, "")
+                  font.bold: dlRow.modelData.title !== ""
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                // Progress while it runs.
+                Rectangle {
+                  visible: dlRow.running
+                  width: parent.width
+                  height: Style.space(4)
+                  radius: height / 2
+                  color: Util.alpha(root.fg, 0.1)
+                  Rectangle {
+                    width: parent.width * root.svc.dlPercent / 100
+                    height: parent.height
+                    radius: parent.radius
+                    color: root.accent
+                    Behavior on width { NumberAnimation { duration: Style.duration(200) } }
+                  }
+                }
+
+                PText {
+                  width: parent.width
+                  wrapMode: dlRow.failed ? Text.WordWrap : Text.NoWrap
+                  maximumLineCount: 2
+                  text: {
+                    var d = dlRow.modelData
+                    var kind = d.mode === "audio" ? "MP3" : "MP4"
+                    if (d.state === "running") {
+                      if (root.svc.dlPercent <= 0) return "Starting · " + dlRow.site.label
+                      var parts = [Math.round(root.svc.dlPercent) + "%"]
+                      if (root.svc.dlSpeed) parts.push(root.svc.dlSpeed)
+                      if (root.svc.dlEta) parts.push(root.svc.dlEta + " left")
+                      return parts.join(" · ")
+                    }
+                    if (d.state === "queued") return "Waiting · " + kind + " · " + dlRow.site.label
+                    if (d.state === "done") return "Saved · " + kind + " · " + dlRow.site.label
+                    if (d.state === "cancelled") return "Cancelled"
+                    return d.error || "Failed"
+                  }
+                  color: dlRow.failed ? root.urgent : root.muted
+                  font.pixelSize: Style.font.caption
+                }
+              }
+
+              Row {
+                id: dlButtons
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.xs
+
+                IconButton {
+                  visible: dlRow.modelData.state === "done"
+                  icon: Model.Icons.open
+                  tooltipText: "Open"
+                  onClicked: root.svc.openDownload(dlRow.modelData.id)
+                }
+                IconButton {
+                  visible: dlRow.modelData.state === "done"
+                  icon: Model.Icons.folder
+                  tooltipText: "Show in folder"
+                  onClicked: root.svc.showDownloadFolder(dlRow.modelData.id)
+                }
+                IconButton {
+                  visible: dlRow.failed || dlRow.modelData.state === "cancelled"
+                  icon: Model.Icons.retry
+                  tooltipText: "Try again"
+                  onClicked: root.svc.retryDownload(dlRow.modelData.id)
+                }
+                IconButton {
+                  icon: Model.Icons.close
+                  tooltipText: dlRow.running || dlRow.modelData.state === "queued" ? "Cancel" : "Remove from list"
+                  onClicked: {
+                    if (dlRow.running || dlRow.modelData.state === "queued") root.svc.cancelDownload(dlRow.modelData.id)
+                    else root.svc.removeDownload(dlRow.modelData.id)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Where they go, and tidying up.
+      Item {
+        width: parent.width
+        implicitHeight: Math.max(folderLink.implicitHeight, clearFinished.implicitHeight)
+
+        Button {
+          id: folderLink
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.svc.downloadDir.replace(Quickshell.env("HOME"), "~")
+          iconText: Model.Icons.folder
+          foreground: root.muted
+          fontFamily: root.fontFamily
+          fontSize: Style.font.caption
+          iconSize: Style.font.caption
+          horizontalPadding: Style.space(4)
+          verticalPadding: Style.space(2)
+          tooltipText: "Open the folder"
+          onClicked: Quickshell.execDetached(["xdg-open", root.svc.downloadDir])
+        }
+        Button {
+          id: clearFinished
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.svc.downloads.length > root.svc.activeDownloads
+          text: "Clear finished"
+          iconText: Model.Icons.trash
+          foreground: root.fg
+          fontFamily: root.fontFamily
+          fontSize: Style.font.caption
+          iconSize: Style.font.caption
+          horizontalPadding: Style.space(6)
+          verticalPadding: Style.space(2)
+          onClicked: root.svc.clearFinishedDownloads()
+        }
+      }
+    }
+  }
+
   // -------------------------------------------------------------- Settings
 
   Component {
@@ -1169,6 +1515,55 @@ Panel {
           SwitchRow { title: "Start the next session by itself"; key: "autoStartWork" }
           SwitchRow { title: "Heads-up 30 s before a break"; key: "warnBeforeBreak" }
           SwitchRow { title: "Sounds"; key: "sounds" }
+        }
+      }
+
+      Section {
+        title: "Downloads"
+
+        Group {
+          width: parent.width
+
+          GroupRow {
+            id: qualityRow
+            implicitHeight: Math.max(qualityLabel.implicitHeight, qualityChoices.implicitHeight) + Style.space(root.compact ? 12 : 16)
+            PText {
+              id: qualityLabel
+              anchors.left: parent.left
+              anchors.leftMargin: Style.space(12)
+              anchors.right: qualityChoices.left
+              anchors.rightMargin: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+              text: "Video quality"
+            }
+            Row {
+              id: qualityChoices
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(8)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.spacing.xs
+              Repeater {
+                model: Model.VIDEO_HEIGHTS
+                Button {
+                  required property var modelData
+                  text: modelData === 0 ? "Best" : modelData + "p"
+                  foreground: root.fg
+                  fontFamily: root.fontFamily
+                  fontSize: Style.font.caption
+                  horizontalPadding: Style.space(8)
+                  verticalPadding: Style.space(4)
+                  bordered: true
+                  active: root.cfg.videoHeight === modelData
+                  onClicked: root.svc.setSetting("videoHeight", modelData)
+                }
+              }
+            }
+          }
+          SwitchRow {
+            title: "Use my browser's login"
+            detail: "For private posts, and Instagram when it asks to log in. Reads your default browser's cookies."
+            key: "browserLogin"
+          }
         }
       }
 
@@ -1522,22 +1917,33 @@ Panel {
   component SwitchRow: GroupRow {
     id: switchRow
     property string title: ""
+    property string detail: ""
     property string key: ""
-    implicitHeight: Math.max(switchLabel.implicitHeight, toggle.implicitHeight) + Style.space(root.compact ? 6 : 10)
+    implicitHeight: Math.max(switchLabels.implicitHeight, toggle.implicitHeight) + Style.space(root.compact ? 6 : 10) + (detail !== "" ? Style.space(8) : 0)
 
     MouseArea {
       anchors.fill: parent
       cursorShape: Qt.PointingHandCursor
       onClicked: root.svc.setSetting(switchRow.key, !root.cfg[switchRow.key])
     }
-    PText {
-      id: switchLabel
+    Column {
+      id: switchLabels
       anchors.left: parent.left
       anchors.leftMargin: Style.space(12)
       anchors.right: toggle.left
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: switchRow.title
+      spacing: Style.space(1)
+      PText { width: parent.width; text: switchRow.title }
+      PText {
+        width: parent.width
+        visible: switchRow.detail !== ""
+        text: switchRow.detail
+        color: root.muted
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+      }
     }
     ToggleSwitch {
       id: toggle
