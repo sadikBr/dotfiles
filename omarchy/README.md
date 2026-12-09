@@ -171,6 +171,27 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   select it the first time, quit IntelliJ and run
   `omarchy-intellij-theme --select` (or pick **Omarchy** under Settings →
   Appearance). The older hand-made theme stays in `../intellij/themes/`.
+- `home/.local/bin/bsadik-webapp-install` and
+  `home/.config/omarchy/extensions/omarchy-menu.jsonc`: the menu's
+  Install → Web App runs this wrapper around `omarchy-webapp-install`, which
+  then asks whether the app should open in a private (incognito) window and
+  adds `--incognito` to its launcher if so. From a terminal:
+  `bsadik-webapp-install [--private] <name> <url> <icon>`.
+- `home/.local/share/bsadik/chromium-extensions/same-window` and
+  `home/.config/chromium-flags.conf`: Chromium (which runs the web apps)
+  loads a small extension that opens `target="_blank"` links and plain
+  `window.open(url)` calls in the current window instead of a new tab.
+  Popups opened with window features (sign-in windows) still open normally,
+  and Ctrl/Shift/middle click are left alone. It also disables popMagic, a
+  pop-under ad script some sites paste into their pages, which opens clicked
+  links in a new tab and sends the window to an ad. Some sites run a second
+  copy hidden in their own code once they see an ad blocker, so on sites
+  listed in `guardedSites` the extension catches link presses before any page
+  script and follows the link itself. For one site it also answers the age
+  screen itself, since private windows forget the answer. The flags file is Omarchy's
+  plus this extension on `--load-extension`; Chromium must be fully closed
+  and reopened to pick it up. For private web apps, turn on "Allow in
+  Incognito" for Same Window in `chromium chrome://extensions` once.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from

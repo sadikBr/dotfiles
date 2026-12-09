@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Same Window",
+  "version": "1.0",
+  "description": "Open links that would start a new tab or window in the current window instead. Sign-in popups keep working.",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["same-window.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+#!/bin/bash
+
+# Wraps omarchy-webapp-install and adds a choice to open the web app in a
+# private (incognito) window.
+#
+# Interactive:     bsadik-webapp-install
+# Non-interactive: bsadik-webapp-install [--private] <name> <url> <icon> [custom-exec] [mime-types]
+
+set -e
+
+DESKTOP_DIR="$HOME/.local/share/applications"
+mkdir -p "$DESKTOP_DIR"
+
+private=""
+if [[ $1 == --private ]]; then
+  private=yes
+  shift
+fi
+
+marker=$(mktemp)
+trap 'rm -f "$marker"' EXIT
+# Make sure the marker is older than the file the installer is about to write.
+touch -d '-1 second' "$marker"
+
+omarchy-webapp-install "$@"
+
+# The launcher the installer just wrote (it may have replaced an existing one).
+desktop_file=$(find "$DESKTOP_DIR" -maxdepth 1 -name '*.desktop' -newer "$marker" -printf '%T@ %p\n' |
+  sort -rn | head -1 | cut -d' ' -f2-)
+[[ -n $desktop_file ]] || exit 0
+
+# A custom Exec is not a plain web app launch, so leave it alone.
+grep -q '^Exec=omarchy-launch-webapp ' "$desktop_file" || exit 0
+
+if [[ -z $private ]] && (($# < 3)); then
+  gum confirm "Open this web app in a private (incognito) window?" --default=false && private=yes
+fi
+
+if [[ -n $private ]] && ! grep -q '^Exec=.* --incognito$' "$desktop_file"; then
+  sed -i '/^Exec=omarchy-launch-webapp /s/$/ --incognito/' "$desktop_file"
+  echo "It will open in a private window."
+fi
