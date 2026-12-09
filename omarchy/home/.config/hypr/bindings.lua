@@ -59,3 +59,6 @@ o.rebind("SUPER + CTRL + RIGHT", "Next workspace", hl.dsp.focus({ workspace = "r
 o.bind("SUPER + B", "Browser", { omarchy = "browser" })
 o.rebind("SUPER + SHIFT + B", "Browser (private)", { omarchy = "browser --private" })
 hl.unbind("SUPER + SHIFT + ALT + B")
+
+-- Erome on Super+Alt+E (its web app launcher was removed so it stays out of omacast).
+o.bind("SUPER + ALT + E", "Erome", 'omarchy-launch-webapp "https://www.erome.com/explore" --incognito')
