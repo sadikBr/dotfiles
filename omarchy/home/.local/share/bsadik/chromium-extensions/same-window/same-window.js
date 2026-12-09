@@ -47,7 +47,10 @@
       if (!link || link.hasAttribute("download")) return null;
       const url = webUrl(link.href);
       if (!url) return null;
-      // Leave "#" links alone: those are buttons the site's own scripts run.
+      // Leave "#" links alone: those are buttons the site's own scripts run,
+      // such as the search icon (href="#", opens a modal). A bare "#" gives
+      // an empty URL.hash, so test the raw attribute rather than the hash.
+      if ((link.getAttribute("href") || "").trim().startsWith("#")) return null;
       const here = new URL(location.href), there = new URL(url);
       if (there.hash && there.origin + there.pathname + there.search === here.origin + here.pathname + here.search) return null;
       return url;
