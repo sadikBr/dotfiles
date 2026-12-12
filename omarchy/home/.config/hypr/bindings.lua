@@ -62,3 +62,6 @@ hl.unbind("SUPER + SHIFT + ALT + B")
 
 -- Erome on Super+Alt+E (its web app launcher was removed so it stays out of omacast).
 o.bind("SUPER + ALT + E", "Erome", 'omarchy-launch-webapp "https://www.erome.com/explore" --incognito')
+
+-- Tango on Super+Alt+T, incognito web app like Erome.
+o.bind("SUPER + ALT + T", "Tango", 'omarchy-launch-webapp "https://tango.me" --incognito')
