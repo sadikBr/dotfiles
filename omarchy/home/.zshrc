@@ -31,6 +31,7 @@ if [[ ${TERM:-} != "dumb" ]] && command -v starship &>/dev/null; then
 fi
 
 # Add your own exports, aliases, and functions here.
+export PATH="$PATH:/home/bsadik/.dotnet/tools"
 
 # Suggestions from history as you type (accept with the right arrow key).
 source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
