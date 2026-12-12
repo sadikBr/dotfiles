@@ -192,6 +192,19 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   plus this extension on `--load-extension`; Chromium must be fully closed
   and reopened to pick it up. For private web apps, turn on "Allow in
   Incognito" for Same Window in `chromium chrome://extensions` once.
+- `home/.local/bin/quran-download`: downloads complete Quran recitations into
+  `~/Quran/<reciter>/`, one MP3 per surah (`001 - Al-Fatihah.mp3`): Khalid
+  Al-Jalil, Ahmed Al-Nufais and Badr Al-Turki (Hafs, 114 each) and Hicham El
+  Harraz (Warsh, 113: mp3quran.net has no Al-Ahzab by him) from mp3quran.net,
+  and Abdelaziz Choukri (Warsh, 75 surahs at 32 kbps, the most complete
+  recording there is) from archive.org. About 7 GB, kept out of the repo.
+  `install.sh` starts it in the background (`journalctl --user -u
+  quran-download -f`). Files already there are kept, so running it again only
+  fetches what is missing. When a surah is missing, mp3quran.net quietly sends
+  another reciter's recording; any file that doesn't come from the reciter's
+  own folder is thrown away. `quran-download --list` shows what is here;
+  `quran-download nufais` fetches one reciter. Add a reciter to the list at
+  the top of the script.
 - `home/.zshrc`: zsh with oh-my-zsh, starship, autosuggestions and syntax
   highlighting on top of Omarchy's shell defaults.
 - `home/.config/foot/foot.ini`: CaskaydiaCove Nerd Font at size 12 (from

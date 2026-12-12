@@ -151,7 +151,7 @@ while IFS= read -r -d '' source; do
   copy_file "$source" "$HOME/${source#"$here/home/"}"
 done < <(find "$here/home" -type f -print0)
 chmod +x "$HOME/.local/bin/osk-toggle" "$HOME/.local/bin/osk-auto" "$HOME/.local/bin/tablet-rotate" \
-  "$HOME/.local/bin/touch-gestures" \
+  "$HOME/.local/bin/touch-gestures" "$HOME/.local/bin/quran-download" \
   "$HOME/.config/omarchy/plugins/bsadik.monitor/wm-settings"
 
 if [[ -n $machine ]]; then
@@ -173,6 +173,16 @@ if ((!files_only)); then
 
   say "Setting the theme"
   omarchy theme set azure
+
+  # About 7 GB, so it runs in the background and keeps going after this
+  # script ends; only surahs that are missing are fetched.
+  say "Downloading the Quran recitations into ~/Quran in the background"
+  systemctl --user reset-failed quran-download.service 2>/dev/null || true
+  if systemd-run --user --unit=quran-download --collect --quiet "$HOME/.local/bin/quran-download"; then
+    echo "Follow it with: journalctl --user -u quran-download -f"
+  else
+    echo "Could not start it; run quran-download yourself." >&2
+  fi
 fi
 
 say "Reloading"

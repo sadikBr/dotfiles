@@ -1,0 +1,124 @@
+#!/bin/bash
+
+# Download complete Quran recitations into ~/Quran/<reciter>/, one MP3 per
+# surah named "001 - Al-Fatihah.mp3". Files already there are kept, so running
+# it again only fetches what is missing.
+#
+#   quran-download              every reciter below
+#   quran-download nufais       only reciters whose folder name matches
+#   quran-download --list       show the reciters and how many surahs are here
+#
+# install.sh starts it in the background; follow it with
+#   journalctl --user -u quran-download -f
+
+set -euo pipefail
+
+dest="${QURAN_DIR:-$HOME/Quran}"
+jobs=6
+
+# <folder>|<source>|<id>. mp3quran: reciter id on mp3quran.net (first mushaf).
+# archive: archive.org item holding NNN.mp3 files.
+reciters=(
+  "Khalid Al-Jalil|mp3quran|20"         # Hafs, 114
+  "Ahmed Al-Nufais|mp3quran|259"        # Hafs, 114
+  "Badr Al-Turki|mp3quran|254"          # Hafs, 114
+  "Hicham El Harraz|mp3quran|305"       # Warsh, 113 (no Al-Ahzab)
+  "Abdelaziz Choukri|archive|abdulaziz-shukri_wersh" # Warsh, 75: no complete recording exists
+)
+
+api="https://www.mp3quran.net/api/v3"
+
+say() { printf '%s\n' "$*"; }
+
+if [[ ${1:-} == --list ]]; then
+  for entry in "${reciters[@]}"; do
+    IFS='|' read -r folder _ _ <<<"$entry"
+    count=$( (find "$dest/$folder" -maxdepth 1 -name "*.mp3" 2>/dev/null || true) | wc -l)
+    printf '%-20s %3d surahs\n' "$folder" "$count"
+  done
+  exit 0
+fi
+filter="${1:-}"
+
+mkdir -p "$dest"
+exec 9>"$dest/.quran-download.lock"
+flock -n 9 || { echo "quran-download is already running" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Surah names, "001<TAB>Al-Fatihah", safe for file names.
+curl -fsSL --retry 3 "$api/suwar?language=eng" |
+  jq -r '.suwar[] | "\(.id)\t\(.name)"' |
+  while IFS=$'\t' read -r id name; do
+    name=$(sed -E "s/[^A-Za-z0-9'-]+/-/g; s/^-+|-+$//g" <<<"$name")
+    printf '%03d\t%s\n' "$id" "$name"
+  done >"$tmp/names"
+(($(wc -l <"$tmp/names") == 114)) || { echo "could not fetch the surah names" >&2; exit 1; }
+
+# fetch <url> <file> <expected url prefix> [md5]: download to .part, then move
+# into place. Fails if a redirect leaves the reciter's folder: mp3quran.net
+# answers a missing surah with another reciter's recording.
+fetch() {
+  local url="$1" out="$2" prefix="$3" md5="${4:-}" final
+  final=$(curl -fsSL --retry 5 --retry-delay 3 -C - -o "$out.part" -w '%{url_effective}' "$url") || { echo "failed: $out" >&2; return 1; }
+  if [[ $final != "$prefix"* ]]; then
+    rm -f "$out.part"; echo "skipped, served by another reciter: $out" >&2; return 1
+  fi
+  if [[ -n $md5 && $(md5sum <"$out.part") != "$md5 "* ]]; then
+    rm -f "$out.part"; echo "checksum mismatch: $out" >&2; return 1
+  fi
+  mv "$out.part" "$out"
+}
+export -f fetch
+
+failed=0
+for entry in "${reciters[@]}"; do
+  IFS='|' read -r folder source id <<<"$entry"
+  [[ -z $filter || ${folder,,} == *"${filter,,}"* ]] || continue
+  dir="$dest/$folder"
+  mkdir -p "$dir"
+
+  # Build "<url>\t<file>\t<prefix>\t<md5>" lines for the surahs this reciter has.
+  : >"$tmp/list"
+  case $source in
+    mp3quran)
+      read -r server surahs < <(curl -fsSL --retry 3 "$api/reciters?language=eng&reciter=$id" |
+        jq -r '.reciters[0].moshaf[0] | "\(.server) \(.surah_list)"') || { echo "$folder: mp3quran.net did not answer" >&2; failed=1; continue; }
+      for n in ${surahs//,/ }; do
+        num=$(printf '%03d' "$n")
+        printf '%s%s.mp3\t%s\t%s\t\n' "$server" "$num" "$num" "$server" >>"$tmp/list"
+      done
+      ;;
+    archive)
+      curl -fsSL --retry 3 "https://archive.org/metadata/$id" |
+        jq -r '.files[] | select(.source == "original") | select(.name | test("^[0-9]{3}\\.mp3$")) | "\(.name[0:3]) \(.md5)"' |
+        while read -r num md5; do
+          printf 'https://archive.org/download/%s/%s.mp3\t%s\t%s\t%s\n' "$id" "$num" "$num" "https://" "$md5"
+        done >>"$tmp/list" || { echo "$folder: archive.org did not answer" >&2; failed=1; continue; }
+      ;;
+  esac
+
+  # Swap the surah number for "NNN - Name.mp3" and drop surahs already here.
+  : >"$tmp/todo"
+  total=0
+  while IFS=$'\t' read -r url num prefix md5; do
+    total=$((total + 1))
+    file="$dir/$num - $(awk -F'\t' -v n="$num" '$1 == n { print $2 }' "$tmp/names").mp3"
+    [[ -s $file ]] || printf '%s\t%s\t%s\t%s\n' "$url" "$file" "$prefix" "$md5" >>"$tmp/todo"
+  done <"$tmp/list"
+
+  todo=$(wc -l <"$tmp/todo")
+  say "$folder: $((total - todo)) of $total surahs here, fetching $todo"
+  ((todo)) || continue
+  tr '\t' '\n' <"$tmp/todo" |
+    xargs -d '\n' -n 4 -P "$jobs" bash -c 'fetch "$@"' _ || failed=1
+done
+
+if ((failed)); then
+  say "Some surahs could not be downloaded; run quran-download again to retry."
+  notify-send -a Quran "Quran download incomplete" "Run quran-download again to retry." 2>/dev/null || true
+  exit 1
+fi
+say "All reciters are in $dest"
+notify-send -a Quran "Quran download finished" "All reciters are in $dest" 2>/dev/null || true
