@@ -133,12 +133,18 @@ copied into `home/` once by hand.
   screens so all six prayers fit. Tests: `node Model.test.js`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
-  (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and three
+  (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and four
   wallpapers (the Omarchy plants illustration redone in blues with a sun
-  glow and distant hills, layered waves, a soft glow). Apply with `omarchy theme set azure`.
+  glow and distant hills, layered waves, a soft glow, and an aerial photo of
+  sea foam). Apply with `omarchy theme set azure`.
 - `themes/azure-dark/`: its dark counterpart, same accent on a deep navy
-  background, with night versions of the three wallpapers (moon, stars).
+  background, with night versions of the three drawn wallpapers (moon,
+  stars) and an aerial photo of deep blue water as the fourth.
   Apply with `omarchy theme set azure-dark`.
+- The Azure wallpapers are 5160x2160 (21:9), so they fill an ultrawide
+  without cropping. On 16:9 and 16:10 screens the center crop keeps the
+  original layout, and the drawn ones keep the plants and logo in that
+  center area. Photos are from Pexels (#7502481, #15305609).
 - `defaults/`: Claude as the default agent, Superwhisper as default dictation.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
