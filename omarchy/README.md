@@ -133,18 +133,23 @@ copied into `home/` once by hand.
   screens so all six prayers fit. Tests: `node Model.test.js`.
 - `themes/rose-pine/icons.theme`: Yaru-magenta icons under the Rose Pine theme.
 - `themes/azure/`: my own light theme built around `hsl(200, 100%, 50%)`
-  (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and four
-  wallpapers (the Omarchy plants illustration redone in blues with a sun
-  glow and distant hills, layered waves, a soft glow, and an aerial photo of
-  sea foam). Apply with `omarchy theme set azure`.
+  (`#00aaff`): palette in `colors.toml`, Yaru-blue icons, and six
+  wallpapers: the Omarchy plants illustration redone in blues with a sun
+  glow and distant hills, layered waves, a soft glow, Omarchy's carved jade
+  horse as blue jade on a light studio backdrop, Matte Black's ship at sea
+  as a blue-ink etching on pale paper, and Tokyo Night's liftoff as a
+  daytime launch. Apply with `omarchy theme set azure`.
 - `themes/azure-dark/`: its dark counterpart, same accent on a deep navy
-  background, with night versions of the three drawn wallpapers (moon,
-  stars) and an aerial photo of deep blue water as the fourth.
+  background. Each wallpaper has a dark version there under the same file
+  name: a night sky with moon and stars, the horse on a navy backdrop, the
+  ship by moonlight, and a deep-blue night launch.
   Apply with `omarchy theme set azure-dark`.
-- The Azure wallpapers are 5160x2160 (21:9), so they fill an ultrawide
-  without cropping. On 16:9 and 16:10 screens the center crop keeps the
-  original layout, and the drawn ones keep the plants and logo in that
-  center area. Photos are from Pexels (#7502481, #15305609).
+- The Azure wallpapers are 21:9 (5160x2160, the liftoff 5120x2143), so
+  they fill an ultrawide without cropping. On 16:9 and 16:10 screens the
+  center crop keeps the original layout. The drawn ones keep the plants
+  and logo in that center area. The horse's studio backdrop and the ship's
+  dark vignette were extended on both sides, and the liftoff is a 21:9
+  crop of the original.
 - `defaults/`: Claude as the default agent, Superwhisper as default dictation.
 
 Editing a plugin's QML needs `omarchy restart shell` to take effect.
