@@ -48,6 +48,3 @@ hide_when_typing = true
 [general]
 live_config_reload = true
 working_directory = "/home/bsadik/dev"
-import = [
-    "/home/bsadik/.config/alacritty/themes/midnight-bloom.toml"
-]

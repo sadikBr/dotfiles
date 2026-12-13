@@ -95,8 +95,7 @@
     "theme": {
         "mode": "system",
         "light": "VSCode Light+",
-        // "dark": "VSCode Dark Modern",
-        "dark": "Midnight Bloom",
+        "dark": "VSCode Dark Modern",
     },
     // "theme_overrides": {
     //     "VSCode Dark Modern": {
