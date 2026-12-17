@@ -16,6 +16,17 @@ cd ~/Work/dotfiles/omarchy
 Replaced files are backed up beside themselves as `<name>.bak.<timestamp>`.
 `./install.sh --files-only` copies the config without installing anything.
 
+## Private apps
+
+`install.sh` ends by running `./private-apps.sh`: it asks GitHub for my private
+repositories tagged `omarchy-app`, clones each into a temporary folder, runs
+its `bin/install`, and deletes the clone, so no source stays on the machine.
+Each app installs what it needs and binds its own shortcut in
+`~/.config/hypr/private.lua`, which this repo doesn't track and `bindings.lua`
+loads, so nothing here names them. It needs GitHub signed in first
+(`gh auth login`), and skips with a note when it isn't. Run `./private-apps.sh`
+on its own to update them.
+
 ## Save new changes
 
 ```bash
@@ -36,7 +47,7 @@ copied into `home/` once by hand.
 
 | File | Change |
 |---|---|
-| `bindings.lua` | Super+Shift+S screenshot (was Google Maps), Super+Shift+R screen recording, Super+V omacast clipboard history (was universal paste), Super+B browser and Super+Shift+B private browser window (replacing Super+Shift+Alt+B), Super+Shift+K on-screen keyboard, Super+Ctrl+Left/Right previous/next workspace (was grouped-window focus), Super+Alt+E Erome and Super+Alt+T Tango as incognito web apps, tablet-mode switches start/stop `osk-auto` |
+| `bindings.lua` | Super+Shift+S screenshot (was Google Maps), Super+Shift+R screen recording, Super+V omacast clipboard history (was universal paste), Super+B browser and Super+Shift+B private browser window (replacing Super+Shift+Alt+B), Super+Shift+K on-screen keyboard, Super+Ctrl+Left/Right previous/next workspace (was grouped-window focus), tablet-mode switches start/stop `osk-auto`, and it loads `hypr/private.lua` where private apps bind their keys |
 | `omacast.lua` | Super+Space opens omacast (was the Omarchy menu), plus its submap and blur rule |
 | `hyprland.lua` | Loads `windows.lua` and `omacast.lua` |
 | `input.lua` | English + Arabic layouts switched with Alt+Shift (done with Hyprland bindings, since the XKB option for it breaks every Super+Shift+Alt shortcut); natural touchpad scrolling |

@@ -174,6 +174,11 @@ if ((!files_only)); then
   say "Setting the theme"
   omarchy theme set azure
 
+  # After the config files, so each app's shortcut lands in hypr/private.lua,
+  # which the bindings.lua above loads.
+  say "Installing private apps"
+  "$here/private-apps.sh" || echo "Some did not install; run ./private-apps.sh again later." >&2
+
   # About 7 GB, so it runs in the background and keeps going after this
   # script ends; only surahs that are missing are fetched.
   say "Downloading the Quran recitations into ~/Quran in the background"

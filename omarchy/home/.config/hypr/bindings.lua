@@ -60,8 +60,6 @@ o.bind("SUPER + B", "Browser", { omarchy = "browser" })
 o.rebind("SUPER + SHIFT + B", "Browser (private)", { omarchy = "browser --private" })
 hl.unbind("SUPER + SHIFT + ALT + B")
 
--- Erome on Super+Alt+E (its web app launcher was removed so it stays out of omacast).
-o.bind("SUPER + ALT + E", "Erome", 'omarchy-launch-webapp "https://www.erome.com/explore" --incognito')
-
--- Tango on Super+Alt+T, incognito web app like Erome.
-o.bind("SUPER + ALT + T", "Tango", 'omarchy-launch-webapp "https://tango.me" --incognito')
+-- Machine-local bindings, kept out of this repo: private apps (private-apps.sh)
+-- bind their own keys in hypr/private.lua, loaded here when it's there.
+require("default.hypr.require_optional").module("hypr.private")
