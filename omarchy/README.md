@@ -206,11 +206,7 @@ Editing a plugin's QML needs `omarchy restart shell` to take effect.
   Popups opened with window features (sign-in windows) still open normally,
   and Ctrl/Shift/middle click are left alone. It also disables popMagic, a
   pop-under ad script some sites paste into their pages, which opens clicked
-  links in a new tab and sends the window to an ad. Some sites run a second
-  copy hidden in their own code once they see an ad blocker, so on sites
-  listed in `guardedSites` the extension catches link presses before any page
-  script and follows the link itself. For one site it also answers the age
-  screen itself, since private windows forget the answer. The flags file is Omarchy's
+  links in a new tab and sends the window to an ad. The flags file is Omarchy's
   plus this extension on `--load-extension`; Chromium must be fully closed
   and reopened to pick it up. For private web apps, turn on "Allow in
   Incognito" for Same Window in `chromium chrome://extensions` once.

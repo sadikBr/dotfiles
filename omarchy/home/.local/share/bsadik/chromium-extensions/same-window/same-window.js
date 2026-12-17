@@ -33,57 +33,6 @@
     }
   };
 
-  // Sites that hide a pop-under inside their own code, where the stub above
-  // can't reach it (Erome runs popMagic in a closure once it detects an ad
-  // blocker). Its listeners sit on window in the capture phase; this script
-  // runs before the page, so ours are registered first and fire first. Link
-  // presses are hidden from every page script, and a plain left click on a
-  // link is followed here, in this window.
-  const guardedSites = ["erome.com"];
-  const host = location.hostname;
-  if (guardedSites.some((site) => host === site || host.endsWith("." + site))) {
-    const realLink = (e) => {
-      const link = e.composedPath().find((el) => el instanceof HTMLAnchorElement && el.href);
-      if (!link || link.hasAttribute("download")) return null;
-      const url = webUrl(link.href);
-      if (!url) return null;
-      // Leave "#" links alone: those are buttons the site's own scripts run,
-      // such as the search icon (href="#", opens a modal). A bare "#" gives
-      // an empty URL.hash, so test the raw attribute rather than the hash.
-      if ((link.getAttribute("href") || "").trim().startsWith("#")) return null;
-      const here = new URL(location.href), there = new URL(url);
-      if (there.hash && there.origin + there.pathname + there.search === here.origin + here.pathname + here.search) return null;
-      return url;
-    };
-    const guard = (e) => {
-      if (!e.isTrusted) return;
-      const url = realLink(e);
-      if (!url) return;
-      e.stopImmediatePropagation();
-      if (e.type === "click" && e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) {
-        e.preventDefault();
-        location.assign(url);
-      }
-    };
-    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click", "auxclick"]) {
-      window.addEventListener(type, guard, true);
-    }
-  }
-
-  // Erome's "I am 18 or older - enter" screen comes back in every private
-  // window, since the answer lives in a cookie. Answer it the way the button
-  // does (POST /user/disclaimer) and take the overlay away. Not by clicking the
-  // button: without an ad blocker that click also opens an ad.
-  if (host === "erome.com" || host.endsWith(".erome.com")) {
-    document.addEventListener("DOMContentLoaded", () => {
-      const disclaimer = document.getElementById("disclaimer");
-      if (!disclaimer) return;
-      fetch("/user/disclaimer", { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } }).catch(() => {});
-      disclaimer.remove();
-      document.body.style.overflow = "visible";
-    });
-  }
-
   // Registered on window during bubbling, so the page's own handlers run first
   // and a link the page already handled (defaultPrevented) is left alone.
   window.addEventListener("click", (e) => {
