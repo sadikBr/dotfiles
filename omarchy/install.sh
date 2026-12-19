@@ -171,8 +171,23 @@ if ((!files_only)); then
     sudo udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_TOUCHSCREEN=1
   fi
 
-  say "Setting the theme"
-  omarchy theme set azure
+  # The Auto theme plugin picks light or dark for the time of day. Setting a
+  # theme here by hand would look to it like the user's own choice and hold
+  # until its next switch (azure at night), so only set one when neither of
+  # its pair is on, then clear what it has acted on so it re-applies the
+  # schedule once the shell restarts below.
+  auto_config="$HOME/.config/omarchy/auto-theme.json"
+  auto_state="$HOME/.local/state/omarchy/auto-theme.json"
+  light=$(jq -r '.light // "azure"' "$auto_config" 2>/dev/null || echo azure)
+  dark=$(jq -r '.dark // "azure-dark"' "$auto_config" 2>/dev/null || echo azure-dark)
+  current=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null)
+  if [[ $current != "$light" && $current != "$dark" ]]; then
+    say "Setting the theme"
+    omarchy theme set "$light"
+  fi
+  if [[ -f $auto_state ]]; then
+    jq '.handled = ""' "$auto_state" >"$auto_state.tmp" && mv -f "$auto_state.tmp" "$auto_state"
+  fi
 
   # After the config files, so each app's shortcut lands in hypr/private.lua,
   # which the bindings.lua above loads.
