@@ -16,11 +16,23 @@
         },
         {
           "id": "bsadik.focus"
+        },
+        {
+          "id": "omarchy.spacer",
+          "size": 14
         }
       ],
       "centerEnd": [
         {
+          "id": "omarchy.spacer",
+          "size": 14
+        },
+        {
           "id": "bsadik.prayer"
+        },
+        {
+          "id": "omarchy.spacer",
+          "size": 8
         },
         {
           "id": "omarchy.elsewhen",
@@ -68,10 +80,10 @@
           "id": "bsadik.keyboard-layout"
         },
         {
-          "id": "omarchy.agents"
+          "id": "omarchy.bluetooth"
         },
         {
-          "id": "omarchy.bluetooth"
+          "id": "omarchy.agents"
         },
         {
           "id": "omarchy.network"

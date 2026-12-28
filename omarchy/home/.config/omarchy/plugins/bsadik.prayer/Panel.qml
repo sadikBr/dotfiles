@@ -74,14 +74,19 @@ Panel {
     return Model.NAMES[svc.next.prayer] + " " + Model.shortCountdown(svc.untilNext)
   }
 
-  BarIconButton {
+  // Icon first, then the label in the clock's text size, a little dimmer than
+  // the clock. BarIconButton only puts its label before the icon.
+  WidgetButton {
     id: button
+    readonly property string iconText: root.ready && root.svc.playing ? Model.Icons.volume : Model.Icons.mosque
+    readonly property color ink: active ? activeColor : foreground
+    readonly property real sideMargin: (Style.bar.iconSlot - Style.bar.iconSize) / 2
     anchors.fill: parent
     bar: root.bar
-    text: root.ready && root.svc.playing ? Model.Icons.volume : Model.Icons.mosque
-    labelText: vertical ? "" : root.barLabel
-    // BarIconButton widens itself for the label since Omarchy 4.6.
-    slotSize: Style.bar.iconSlot
+    labelVisible: false
+    hasVisualContent: true
+    fixedWidth: vertical ? -1 : Style.bar.iconSlot + (prayerLabel.visible ? Math.ceil(prayerLabel.implicitWidth) + Style.space(6) : 0)
+    fixedHeight: vertical ? Style.bar.iconSlot : -1
     active: root.ready && root.svc.playing
     tooltipText: !root.ready ? "Prayer times"
       : root.svc.playing ? "Adhan playing · click to stop"
@@ -91,6 +96,42 @@ Panel {
       if (root.ready && root.svc.playing) { root.svc.stopAdhan(); return }
       if (b === Qt.MiddleButton) return
       root.toggle()
+    }
+
+    OpticalGlyph {
+      id: prayerIcon
+      width: Style.bar.iconCanvas
+      height: Style.bar.iconCanvas
+      x: button.vertical ? (button.width - width) / 2 : button.sideMargin - (width - Style.bar.iconSize) / 2
+      y: (button.height - height) / 2
+      scale: button.pressScale
+      text: button.iconText
+      fontFamily: button.fontFamily
+      fontSize: Style.bar.iconFont
+      paintedSize: Style.bar.iconSize
+      color: button.ink
+    }
+
+    Text {
+      id: prayerLabel
+      visible: !button.vertical && root.barLabel !== ""
+      textFormat: Text.PlainText
+      text: root.barLabel
+      x: Math.round(button.sideMargin + Style.bar.iconSize + Style.space(6))
+      // Center the figures, not the line box, as the clock does.
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.verticalCenterOffset: (prayerMetrics.descent - prayerMetrics.ascent + prayerMetrics.tightBoundingRect("0").height) / 2
+      font.family: button.fontFamily
+      font.pixelSize: button.fontSize
+      color: button.ink
+      opacity: button.active ? 1 : 0.75
+      scale: button.pressScale
+      renderType: Text.NativeRendering
+    }
+
+    FontMetrics {
+      id: prayerMetrics
+      font: prayerLabel.font
     }
   }
 
