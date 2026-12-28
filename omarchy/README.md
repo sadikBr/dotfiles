@@ -125,7 +125,8 @@ copied into `home/` once by hand.
   an account. From a terminal: `omarchy-shell bsadik.focus download "<url>"
   video|audio`, or `media-download` in the plugin folder on its own.
 - `plugins/bsadik.prayer`: prayer times beside the clock. The bar shows the
-  next prayer and a countdown; the panel lists the day's times (arrows browse
+  next prayer's time, a countdown in its last hour, and the accent color in the
+  last ten minutes; the panel lists the day's times (arrows browse
   other days) with a per-prayer adhan toggle. Times are computed offline from
   the saved coordinates (default Ain El Aouda, Moroccan Habous method: Fajr
   19°, Isha 17°, +5 min Dhuhr and Maghrib), with other methods, Hanafi Asr

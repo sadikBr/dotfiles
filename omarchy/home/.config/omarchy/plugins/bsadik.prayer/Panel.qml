@@ -71,15 +71,17 @@ Panel {
   readonly property string barLabel: {
     if (!ready || !cfg.showLabel) return ""
     if (svc.playing) return Model.NAMES[svc.playingPrayer] || "Adhan"
-    return Model.NAMES[svc.next.prayer] + " " + Model.shortCountdown(svc.untilNext)
+    return Model.NAMES[svc.next.prayer] + " " + Model.barTime(svc.next.at, svc.untilNext)
   }
+  // "far", "near" or "soon": dim, full brightness, then the accent color.
+  readonly property string barPhase: ready ? Model.barPhase(svc.untilNext) : "far"
 
   // Icon first, then the label in the clock's text size, a little dimmer than
   // the clock. BarIconButton only puts its label before the icon.
   WidgetButton {
     id: button
     readonly property string iconText: root.ready && root.svc.playing ? Model.Icons.volume : Model.Icons.mosque
-    readonly property color ink: active ? activeColor : foreground
+    readonly property color ink: active ? activeColor : root.barPhase === "soon" ? root.accent : foreground
     readonly property real sideMargin: (Style.bar.iconSlot - Style.bar.iconSize) / 2
     anchors.fill: parent
     bar: root.bar
@@ -124,7 +126,7 @@ Panel {
       font.family: button.fontFamily
       font.pixelSize: button.fontSize
       color: button.ink
-      opacity: button.active ? 1 : 0.75
+      opacity: button.active || root.barPhase !== "far" ? 1 : 0.75
       scale: button.pressScale
       renderType: Text.NativeRendering
     }
@@ -825,7 +827,7 @@ Panel {
       // Bar
       Section {
         title: "Bar"
-        SwitchRow { title: "Countdown in the bar"; detail: "Next prayer and time left"; key: "showLabel" }
+        SwitchRow { title: "Next prayer in the bar"; detail: "Its time, then a countdown in the last hour"; key: "showLabel" }
       }
 
       // Per-prayer offsets

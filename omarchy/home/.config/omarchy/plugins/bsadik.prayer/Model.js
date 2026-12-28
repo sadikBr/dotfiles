@@ -176,6 +176,19 @@ function shortCountdown(ms) {
   return h > 0 ? h + "h " + pad2(m) + "m" : m + "m"
 }
 
+// How loud the bar label is: "far" until the last hour, then "near", and
+// "soon" for the last ten minutes. Counted in the minutes the label shows.
+function barPhase(ms) {
+  var minutes = Math.ceil(Math.max(0, ms) / 60000)
+  return minutes <= 10 ? "soon" : minutes < 60 ? "near" : "far"
+}
+
+// The bar's text after the prayer's name: its time while far off, then a
+// countdown.
+function barTime(at, ms) {
+  return barPhase(ms) === "far" ? hhmm(at) : shortCountdown(ms)
+}
+
 function dayKey(date) {
   return date.getFullYear() + "-" + pad2(date.getMonth() + 1) + "-" + pad2(date.getDate())
 }
@@ -296,6 +309,6 @@ var Icons = {
 
 if (typeof module !== "undefined") module.exports = {
   PRAYERS: PRAYERS, ADHAN_PRAYERS: ADHAN_PRAYERS, timesFor: timesFor, hhmm: hhmm, clock: clock,
-  shortCountdown: shortCountdown, normalizeSettings: normalizeSettings, hijri: hijri,
+  shortCountdown: shortCountdown, barPhase: barPhase, barTime: barTime, normalizeSettings: normalizeSettings, hijri: hijri,
   hijriText: hijriText, fraction: fraction, DEFAULT_SETTINGS: DEFAULT_SETTINGS
 }

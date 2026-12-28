@@ -1,4 +1,6 @@
 // node Model.test.js  (Model.js is a QML .pragma library; strip that line for node)
+// Morocco is on UTC+0 in December 2026; Node's bundled zone data may lag behind.
+process.env.TZ = "UTC"
 const fs = require("fs"), vm = require("vm"), assert = require("assert")
 const src = fs.readFileSync(__dirname + "/Model.js", "utf8").replace(/^\.pragma library\s*$/m, "")
 const ctx = { module: { exports: {} } }
@@ -26,5 +28,15 @@ assert.strictEqual(M.normalizeSettings({ hijriOffset: "x" }).hijriOffset, 0)
 const t = M.timesFor(at(2026, 12, 8), M.normalizeSettings({}))
 for (let i = 1; i < M.PRAYERS.length; i++) assert.ok(t[M.PRAYERS[i]] > t[M.PRAYERS[i - 1]], M.PRAYERS[i])
 assert.strictEqual(M.hhmm(t.asr), "15:00")
+
+// The bar label: a time, then a countdown in the last hour, loud at the end.
+const min = 60000
+assert.strictEqual(M.barPhase(60 * min), "far")
+assert.strictEqual(M.barPhase(59 * min), "near")
+assert.strictEqual(M.barPhase(10 * min + 1), "near")
+assert.strictEqual(M.barPhase(10 * min), "soon")
+assert.strictEqual(M.barPhase(0), "soon")
+assert.strictEqual(M.barTime(t.asr, 60 * min), "15:00")
+assert.strictEqual(M.barTime(t.asr, 42 * min), "42m")
 
 console.log("all tests passed", M.hijriText(new Date(), 0))
